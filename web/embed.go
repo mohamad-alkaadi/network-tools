@@ -1,0 +1,7 @@
+// Package web holds the embedded dashboard.
+package web
+
+import "embed"
+
+//go:embed *.html *.css *.js
+var Files embed.FS

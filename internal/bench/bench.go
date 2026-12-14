@@ -1,0 +1,124 @@
+// Package bench grades measurements against data/benchmarks.json.
+package bench
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"netpulse/data"
+)
+
+// Statuses a metric can have.
+const (
+	Good = "good"
+	Fair = "fair"
+	Bad  = "bad"
+	Info = "info"
+)
+
+// SectionKeys lists the report sections in display order.
+var SectionKeys = []string{"speed", "multihop", "wan", "wifi", "cable", "devices", "printers", "call_dns", "transit_interception", "security", "watchdog"}
+
+// Threshold holds limits: one number for higher/lower, [min,max] for range.
+type Threshold struct {
+	Good []float64 `json:"good"`
+	Fair []float64 `json:"fair"`
+}
+
+// Metric is one dictionary entry.
+type Metric struct {
+	Section    string               `json:"section"`
+	Label      string               `json:"label"`
+	Unit       string               `json:"unit,omitempty"`
+	Direction  string               `json:"direction"` // higher, lower, range, enum, info
+	Weight     int                  `json:"weight"`    // 3 = can make the verdict PROBLEM FOUND
+	Thresholds map[string]Threshold `json:"thresholds,omitempty"`
+	GoodValues []string             `json:"good_values,omitempty"`
+	FairValues []string             `json:"fair_values,omitempty"`
+	Normal     string               `json:"normal,omitempty"` // healthy value in words (enum)
+	What       string               `json:"what"`
+	Why        string               `json:"why"`
+	FixTitle   string               `json:"fix_title"`
+	Fix        []string             `json:"improve"`
+}
+
+// Feature explains one card for its "?" popover.
+type Feature struct {
+	Title   string `json:"title"`
+	What    string `json:"what"`
+	Why     string `json:"why"`
+	Improve string `json:"improve"`
+}
+
+// Dictionary is the parsed benchmarks.json.
+type Dictionary struct {
+	Version  string             `json:"version"`
+	Metrics  map[string]Metric  `json:"metrics"`
+	Features map[string]Feature `json:"features"`
+}
+
+// Load parses the embedded dictionary once.
+var Load = sync.OnceValues(func() (*Dictionary, error) {
+	d := &Dictionary{}
+	if err := json.Unmarshal(data.Benchmarks, d); err != nil {
+		return nil, fmt.Errorf("benchmarks.json: %w", err)
+	}
+	return d, nil
+})
+
+// Eval grades a value for the WAN medium and describes the healthy range.
+// Numeric metrics use n; enum metrics use token.
+func (d *Dictionary) Eval(id, medium string, n float64, token string) (status, normal string) {
+	m, ok := d.Metrics[id]
+	if !ok {
+		return Info, ""
+	}
+	switch m.Direction {
+	case "enum":
+		switch {
+		case slices.Contains(m.GoodValues, strings.ToLower(token)):
+			return Good, m.Normal
+		case slices.Contains(m.FairValues, strings.ToLower(token)):
+			return Fair, m.Normal
+		}
+		return Bad, m.Normal
+	case "higher", "lower", "range":
+	default:
+		return Info, m.Normal
+	}
+	t, ok := m.Thresholds[medium]
+	if !ok {
+		t = m.Thresholds["default"]
+	}
+	unit := m.Unit
+	switch m.Direction {
+	case "higher":
+		normal = fmt.Sprintf("%g %s or more", t.Good[0], unit)
+		switch {
+		case n >= t.Good[0]:
+			return Good, normal
+		case n >= t.Fair[0]:
+			return Fair, normal
+		}
+	case "lower":
+		normal = fmt.Sprintf("%g %s or less", t.Good[0], unit)
+		switch {
+		case n <= t.Good[0]:
+			return Good, normal
+		case n <= t.Fair[0]:
+			return Fair, normal
+		}
+	case "range":
+		normal = fmt.Sprintf("%g to %g %s", t.Good[0], t.Good[1], unit)
+		switch {
+		case n >= t.Good[0] && n <= t.Good[1]:
+			return Good, normal
+		case n >= t.Fair[0] && n <= t.Fair[1]:
+			return Fair, normal
+		}
+	}
+	return Bad, normal
+}

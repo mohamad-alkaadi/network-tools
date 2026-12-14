@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>NetPulse - Test this device</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/speed.js"></script>
+</head>
+<body class="narrow">
+<header class="top"><h1>Test this device</h1><a href="/">Dashboard</a></header>
+<main>
+  <section class="card">
+    <p>Measures the Wi-Fi or cable link from this device to the NetPulse computer, then its internet speed.</p>
+    <label for="name">Device name</label>
+    <input id="name" maxlength="40" placeholder="e.g. Kitchen tablet">
+    <button id="go" class="primary">Start speed test</button>
+    <p id="status" class="muted" role="status" aria-live="polite"></p>
+    <dl class="pair-values">
+      <div><dt>Home link down</dt><dd id="lan-down">-</dd></div>
+      <div><dt>Home link up</dt><dd id="lan-up">-</dd></div>
+      <div><dt>Internet down</dt><dd id="net-down">-</dd></div>
+      <div><dt>Internet up</dt><dd id="net-up">-</dd></div>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Walk-through room test</h2>
+    <label for="room">Room</label>
+    <input id="room" maxlength="40" placeholder="e.g. Bedroom">
+    <button id="test-room">Test This Room</button>
+    <p id="room-status" class="muted" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

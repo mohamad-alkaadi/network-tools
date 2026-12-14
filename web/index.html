@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>NetPulse</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>NetPulse</h1>
+  <label class="medium">Connection
+    <select id="medium">
+      <option value="">Detect automatically</option>
+      <option value="fiber">Fiber</option>
+      <option value="coax">Coax cable</option>
+      <option value="dsl">DSL / landline</option>
+      <option value="wireless">5G / satellite</option>
+    </select>
+  </label>
+  <button id="pair" class="quiet" hidden>Connect a phone</button>
+</header>
+
+<main>
+  <section class="card hero" aria-labelledby="verdict">
+    <div class="verdict-row">
+      <h2 id="verdict">Loading</h2>
+      <span id="badge" class="badge" hidden></span>
+    </div>
+    <p id="when" class="muted"></p>
+    <div id="big" class="big"></div>
+    <div class="actions">
+      <button id="run" class="primary">Run Full Check</button>
+      <a id="full-pdf" class="button" href="/api/report/pdf?sections=all" download>Download Full PDF Report</a>
+      <button id="custom" class="quiet">Custom PDF...</button>
+    </div>
+    <progress id="progress" max="100" value="0" hidden></progress>
+    <p id="status" class="muted" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="fixes-wrap" hidden>
+    <h2>Fix these first</h2>
+    <ol id="fixes" class="fixes"></ol>
+  </section>
+
+  <section id="compare" class="card" hidden>
+    <div class="card-head"><h3>Before vs. after</h3></div>
+    <p id="compare-when" class="muted"></p>
+    <div class="scroll"><table id="compare-table"></table></div>
+  </section>
+
+  <div id="grid" class="grid"></div>
+
+  <p class="foot muted">Everything runs on this computer. Only test networks you own or have permission to check.</p>
+</main>
+
+<div class="bar">
+  <button id="run-bar" class="primary">Run Full Check</button>
+  <button id="room-bar">Test This Room</button>
+</div>
+
+<dialog id="inspector" class="drawer" aria-labelledby="i-title">
+  <form method="dialog"><button class="close" aria-label="Close">&#215;</button></form>
+  <h3 id="i-title"></h3>
+  <span id="i-pill" class="pill"></span>
+  <dl class="pair-values">
+    <div><dt>Your value</dt><dd id="i-value"></dd></div>
+    <div><dt>Normal</dt><dd id="i-normal"></dd></div>
+  </dl>
+  <h4>What it means</h4>
+  <p id="i-what"></p>
+  <p id="i-why"></p>
+  <h4 id="i-fix-title"></h4>
+  <ol id="i-fix"></ol>
+</dialog>
+
+<dialog id="help" aria-labelledby="h-title">
+  <form method="dialog"><button class="close" aria-label="Close">&#215;</button></form>
+  <h3 id="h-title"></h3>
+  <h4>What this checks</h4><p id="h-what"></p>
+  <h4>Why it matters</h4><p id="h-why"></p>
+  <h4>How to improve it</h4><p id="h-improve"></p>
+</dialog>
+
+<dialog id="pdf-dialog" aria-labelledby="p-title">
+  <form id="pdf-form">
+    <h3 id="p-title">Custom PDF</h3>
+    <fieldset id="pdf-sections"><legend>Sections</legend></fieldset>
+    <label class="check"><input type="checkbox" id="redact"> Hide Public IP &amp; Wi-Fi Name</label>
+    <label class="check"><input type="checkbox" id="family"> Family summary only (no technical tables)</label>
+    <div class="actions">
+      <button class="primary" type="submit">Download</button>
+      <button type="button" class="quiet" id="pdf-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pair-dialog" aria-labelledby="q-title">
+  <form method="dialog"><button class="close" aria-label="Close">&#215;</button></form>
+  <h3 id="q-title">Connect a phone or laptop</h3>
+  <p>Scan with a camera on the same Wi-Fi.</p>
+  <img id="qr" alt="QR code that opens this dashboard" width="240" height="240">
+  <p><a id="pair-link"></a></p>
+  <p class="muted">Anyone with this link can see your reports and run tests. Do not post it.</p>
+</dialog>
+</body>
+</html>
