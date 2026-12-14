@@ -119,3 +119,5 @@ legend { color: var(--muted); font-size: 0.85rem; }
   .bar button { flex: 1; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+.pin { font-size: 1.6rem; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; }

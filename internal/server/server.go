@@ -42,14 +42,17 @@ type Server struct {
 	medium   string
 	peer     *probes.PeerResult
 	listener *probes.Listener
+	locked   bool // the last listening session ended on wrong PINs
 	watchOff context.CancelFunc
 	watchRun sync.WaitGroup
 	watched  bool
+
+	requests *limiter // unpaired devices only
 }
 
 // New creates a server. Background work stops when ctx is cancelled.
 func New(ctx context.Context, st *store.Store, cfg Config) *Server {
-	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs}
+	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, requests: newLimiter(unpairedRate, unpairedBurst)}
 }
 
 func localIPs() []string {
@@ -100,8 +103,29 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
+		// Devices without the pairing cookie are throttled before anything
+		// else happens, which also slows guessing of the pairing token.
+		paired := loopback(r)
+		if c, err := r.Cookie(cookieName); err == nil && s.tokenOK(c.Value) {
+			paired = true
+		}
+		if !paired {
+			ap, _ := netip.ParseAddrPort(r.RemoteAddr)
+			if !s.requests.allow(ap.Addr().Unmap()) {
+				h.Set("Retry-After", "2")
+				http.Error(w, "too many requests; wait a moment", http.StatusTooManyRequests)
+				return
+			}
+		}
 		if !s.hostAllowed(r.Host) {
 			http.Error(w, "unknown host name", http.StatusForbidden)
+			return
+		}
+		// Other sites, including other ports on this computer, may link to the
+		// dashboard but not call the API: even a read they cannot see would
+		// hold an event slot or start a transfer.
+		if site := r.Header.Get("Sec-Fetch-Site"); strings.HasPrefix(r.URL.Path, "/api/") && (site == "cross-site" || site == "same-site") {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -123,9 +147,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				http.Redirect(w, r, to, http.StatusSeeOther)
 				return
 			}
-			c, err := r.Cookie(cookieName)
 			// The stylesheet is harmless and styles the pairing message.
-			if (err != nil || !s.tokenOK(c.Value)) && r.URL.Path != "/styles.css" {
+			if !paired && r.URL.Path != "/styles.css" {
 				http.Error(w, "This device is not paired. Scan the QR code shown on the computer running NetPulse.", http.StatusUnauthorized)
 				return
 			}

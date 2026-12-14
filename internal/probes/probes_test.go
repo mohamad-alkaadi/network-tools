@@ -142,7 +142,7 @@ func TestLANTester(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	res, err := runPeerTest(context.Background(), Peer{Addr: netip.MustParseAddr("127.0.0.1"), TCPPort: l.TCPPort, UDPPort: l.UDPPort}, 300*time.Millisecond)
+	res, err := runPeerTest(context.Background(), Peer{Addr: netip.MustParseAddr("127.0.0.1"), TCPPort: l.TCPPort, UDPPort: l.UDPPort}, l.PIN, 300*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

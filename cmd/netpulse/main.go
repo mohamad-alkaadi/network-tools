@@ -120,7 +120,7 @@ func run(dir string, port int, headless, watchdog, lanScan bool, once string) er
 		defer cancel()
 		srv.Shutdown(c)
 	}()
-	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(server.LimitListener(l)); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

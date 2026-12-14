@@ -110,7 +110,7 @@ func (r *run) gateway(ctx context.Context) *igd {
 			if u == nil || (r.gw.IsValid() && rep.From != r.gw) {
 				continue
 			}
-			_, body, err := get(ctx, localClient, u.String(), 256<<10)
+			_, body, err := get(ctx, localClient, u.String(), maxRouterXML)
 			if err != nil {
 				continue
 			}
@@ -123,7 +123,7 @@ func (r *run) gateway(ctx context.Context) *igd {
 			g := &igd{}
 			root.Device.collect(u, g)
 			if g.wan != "" || g.common != "" {
-				r.igd = g
+				r.igd, r.igdURL = g, u
 				return
 			}
 		}
@@ -155,7 +155,7 @@ func soap(ctx context.Context, control, service, action, args string) (map[strin
 		return nil, fmt.Errorf("%s: %s", action, res.Status)
 	}
 	out := map[string]string{}
-	d := xml.NewDecoder(io.LimitReader(res.Body, 64<<10))
+	d := xml.NewDecoder(io.LimitReader(res.Body, maxRouterXML))
 	name := ""
 	for {
 		t, err := d.Token()
@@ -182,15 +182,6 @@ func (g *igd) externalIP(ctx context.Context) netip.Addr {
 	}
 	a, _ := netip.ParseAddr(strings.TrimSpace(m["NewExternalIPAddress"]))
 	return a
-}
-
-func (g *igd) uptime(ctx context.Context) time.Duration {
-	m, err := soap(ctx, g.wan, g.wanType, "GetStatusInfo", "")
-	if err != nil {
-		return 0
-	}
-	s, _ := strconv.ParseInt(strings.TrimSpace(m["NewUptime"]), 10, 64)
-	return time.Duration(s) * time.Second
 }
 
 // totals returns the router's WAN byte counters.

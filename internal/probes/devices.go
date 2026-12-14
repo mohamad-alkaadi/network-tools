@@ -75,6 +75,7 @@ func devicesProbe(ctx context.Context, r *run) (s model.Section) {
 	}
 	s.Add("devices.count", float64(len(hosts)), fmt.Sprint(len(hosts)))
 	s.Tables = append(s.Tables, t)
+	r.router(ctx).addDevices(&s)
 	if !r.LANScan {
 		s.Skip("Active network sweep is turned off, so idle devices may be missing.")
 	}
@@ -84,7 +85,7 @@ func devicesProbe(ctx context.Context, r *run) (s model.Section) {
 	} else {
 		s.Skip("Internet traffic right now is unknown: " + err.Error() + ".")
 	}
-	s.Notes = append(s.Notes, "Down/Up are measured when a device runs the speed page. Home routers do not share per-device traffic over UPnP.")
+	s.Notes = append(s.Notes, "Down/Up are measured when a device runs the speed page. Most home routers do not share per-device traffic without a login.")
 	return
 }
 

@@ -157,13 +157,15 @@ func cableProbe(ctx context.Context, r *run) (s model.Section) {
 			} else {
 				s.Notes = append(s.Notes, p.Error)
 			}
-			s.Tables = append(s.Tables, model.Table{Title: "Two-laptop wall port test (" + p.Time.Format("2006-01-02 15:04") + ")",
-				Columns: []string{"Item", "This laptop", "Other laptop"}, Rows: [][]string{
-					{"Negotiated speed (Mbps)", fmt.Sprint(p.LocalLink), fmt.Sprint(p.Peer.LinkMbps)},
-					{"New NIC errors during test", fmt.Sprint(p.LocalErrors), fmt.Sprint(p.PeerErrors)},
-					{"Throughput received (Mbps)", fmt.Sprintf("%.0f", p.DownMbps), fmt.Sprintf("%.0f", p.UpMbps)},
-					{"Datagram loss", fmt.Sprintf("%.1f%%", p.UDPLoss), ""},
-				}})
+			if p.Error == "" || p.DownMbps > 0 { // otherwise nothing was measured
+				s.Tables = append(s.Tables, model.Table{Title: "Two-laptop wall port test (" + p.Time.Format("2006-01-02 15:04") + ")",
+					Columns: []string{"Item", "This laptop", "Other laptop"}, Rows: [][]string{
+						{"Negotiated speed (Mbps)", fmt.Sprint(p.LocalLink), fmt.Sprint(p.Peer.LinkMbps)},
+						{"New NIC errors during test", fmt.Sprint(p.LocalErrors), fmt.Sprint(p.PeerErrors)},
+						{"Throughput received (Mbps)", fmt.Sprintf("%.0f", p.DownMbps), fmt.Sprintf("%.0f", p.UpMbps)},
+						{"Datagram loss", fmt.Sprintf("%.1f%%", p.UDPLoss), ""},
+					}})
+			}
 		}
 	}
 	s.Tables = append(s.Tables, model.Table{Title: "Network card", Columns: []string{"Item", "Value"}, Rows: rows})

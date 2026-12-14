@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,7 +32,9 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		http.Error(w, "no such scan", http.StatusNotFound)
 		return
 	}
-	http.Error(w, "internal error: "+err.Error(), http.StatusInternalServerError)
+	// Details can name local paths; they stay on this computer.
+	log.Printf("request failed: %v", err)
+	http.Error(w, "internal error; see the NetPulse terminal window", http.StatusInternalServerError)
 }
 
 // lanURL is the address other devices use to reach this computer.
@@ -46,6 +50,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": report.Version, "scanning": s.scanning.Load(), "loopback": loopback(r), "lan_scan": s.cfg.LANScan}
 	s.mu.Lock()
 	out["medium"], out["peer"], out["watchdog"], out["listening"] = s.medium, s.peer, s.watchOff != nil, s.listener != nil
+	out["listen_locked"] = s.locked
+	if s.listener != nil {
+		out["listen_pin"] = s.listener.PIN // only paired devices reach this
+	}
 	s.mu.Unlock()
 	// Only this computer may see the pairing link.
 	if loopback(r) {
@@ -116,7 +124,8 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		if _, err := s.scan(s.ctx, keys); err != nil {
-			s.events.send(event{Type: "error", Message: err.Error()})
+			log.Printf("scan failed: %v", err)
+			s.events.send(event{Type: "error", Message: "The check could not finish; see the NetPulse terminal window."})
 		}
 	}()
 	w.WriteHeader(http.StatusAccepted)
@@ -307,19 +316,25 @@ func (s *Server) lanListen(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "cannot listen: "+err.Error(), http.StatusConflict)
 			return
 		}
-		s.listener = l
+		s.listener, s.locked = l, false
 		go func() {
 			<-l.Done
 			s.mu.Lock()
 			if s.listener == l {
-				s.listener = nil
+				s.listener, s.locked = nil, l.Locked()
 			}
 			s.mu.Unlock()
 			s.events.send(event{Type: "refresh"})
 		}()
 	}
-	writeJSON(w, in)
+	out := map[string]any{"on": in.On}
+	if s.listener != nil {
+		out["pin"] = s.listener.PIN
+	}
+	writeJSON(w, out)
 }
+
+var rePIN = regexp.MustCompile(`^[0-9]{4}$`)
 
 // exclusive runs one bandwidth measurement at a time, never during a scan.
 func (s *Server) exclusive(w http.ResponseWriter, fn func()) {
@@ -332,8 +347,18 @@ func (s *Server) exclusive(w http.ResponseWriter, fn func()) {
 }
 
 func (s *Server) lanTest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PIN string `json:"pin"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !rePIN.MatchString(in.PIN) {
+		http.Error(w, "enter the 4-digit PIN shown on the listening laptop", http.StatusBadRequest)
+		return
+	}
 	s.exclusive(w, func() {
-		res := probes.TestWallPort(r.Context())
+		res := probes.TestWallPort(r.Context(), in.PIN)
 		s.mu.Lock()
 		s.peer = &res
 		s.mu.Unlock()

@@ -1098,6 +1098,24 @@
     "Ask your cable provider for a technician visit"
    ]
   },
+  "wan.link_status": {
+   "section": "wan",
+   "label": "Router's internet line",
+   "direction": "enum",
+   "weight": 3,
+   "good_values": [
+    "up"
+   ],
+   "normal": "Up (the line is connected)",
+   "what": "Whether the router sees a live connection on its internet port or line.",
+   "why": "If it is down, nothing in the home can reach the internet.",
+   "fix_title": "Restore the internet line",
+   "improve": [
+    "Check the cable from the wall to the router or modem",
+    "Power the modem and router off for one minute",
+    "Contact your provider if it stays down"
+   ]
+  },
   "wan.optical_rx": {
    "section": "wan",
    "label": "Fiber optical power",
@@ -1440,7 +1458,7 @@
   },
   "wan": {
    "title": "Internet line",
-   "what": "Identifies your connection type and reads the modem's signal page where available.",
+   "what": "Identifies your connection type, and reads the modem's signal page and the router's line status where they are shared.",
    "why": "Normal values differ between fiber, cable, DSL and mobile.",
    "improve": "Keep connectors tight, avoid splitters, and give your provider the signal readings."
   },

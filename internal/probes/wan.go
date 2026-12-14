@@ -19,6 +19,7 @@ type wanSignals struct {
 	Page, ISP   string
 	RTT, Jitter float64 // to the first provider router
 	CGNAT       bool
+	DSL         bool // the router reports a DSL line in sync
 }
 
 var (
@@ -41,6 +42,7 @@ func classifyMedium(s wanSignals) (medium, evidence string) {
 		{reDSLPage.MatchString(s.Page), "dsl", "modem status page reports DSL line data"},
 		{reFiberPage.MatchString(s.Page), "fiber", "status page reports an optical terminal"},
 		{reWirelessPage.MatchString(s.Page), "wireless", "status page reports cellular signal data"},
+		{s.DSL, "dsl", "router reports DSL line sync"},
 		{reWirelessISP.MatchString(s.ISP), "wireless", "provider name indicates mobile, fixed wireless or satellite"},
 		{reFiberISP.MatchString(s.ISP), "fiber", "provider name indicates fiber"},
 		{reCoaxISP.MatchString(s.ISP), "coax", "provider is primarily a cable operator"},
@@ -127,9 +129,11 @@ func parseModem(page string) (m modemReading) {
 var localClient = &http.Client{
 	Timeout:   2 * time.Second,
 	Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
-	// Never follow a device off the local network.
-	CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-		if a, err := netip.ParseAddr(req.URL.Hostname()); err != nil || !a.IsPrivate() {
+	// A device may redirect only to itself, so it cannot aim our requests at
+	// another host.
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		a, err := netip.ParseAddr(req.URL.Hostname())
+		if err != nil || !a.IsPrivate() || req.URL.Hostname() != via[0].URL.Hostname() {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -182,10 +186,6 @@ func wanProbe(ctx context.Context, r *run) (s model.Section) {
 	external := netip.Addr{}
 	if g := r.gateway(ctx); g != nil {
 		external = g.externalIP(ctx)
-		if up := g.uptime(ctx); up > 0 {
-			d := up.Hours() / 24
-			s.Add("wan.router_uptime", d, fmt.Sprintf("%.1f days", d))
-		}
 	}
 	if external.IsValid() && cgnat.Contains(external) {
 		isCGNAT = true
@@ -199,6 +199,8 @@ func wanProbe(ctx context.Context, r *run) (s model.Section) {
 	}
 	url, page := modemPage(ctx, r.gw)
 	sig.Page = page
+	ri := r.router(ctx)
+	sig.DSL = ri.DSL
 	medium, evidence := classifyMedium(sig)
 	if r.Medium != "" {
 		medium, evidence = r.Medium, "selected by you"
@@ -207,6 +209,10 @@ func wanProbe(ctx context.Context, r *run) (s model.Section) {
 
 	names := map[string]string{"fiber": "Fiber", "coax": "Coax cable (DOCSIS)", "dsl": "DSL / landline", "wireless": "5G / fixed wireless / satellite", "": "Unknown"}
 	s.AddToken("wan.medium", medium, names[medium])
+	ri.addWAN(&s, r.online)
+	if !ri.found() {
+		s.Skip("The router does not share its line status or traffic counters without a login (UPnP / TR-064).")
+	}
 	if r.online {
 		if isCGNAT {
 			s.AddToken("wan.cgnat", "yes", "Yes")

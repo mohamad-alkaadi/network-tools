@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,10 @@ func do(s *Server, q req) *httptest.ResponseRecorder {
 		q.url = "http://localhost:8080" + q.url
 	}
 	r := httptest.NewRequest(q.method, q.url, strings.NewReader(q.body))
+	// An accepted event stream never ends by itself.
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	r = r.WithContext(ctx)
 	r.RemoteAddr = q.remote
 	for k, v := range q.header {
 		r.Header.Set(k, v)

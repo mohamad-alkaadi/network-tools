@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"runtime"
 	"slices"
 	"strings"
@@ -53,6 +54,10 @@ type run struct {
 	hosts     []*Host
 	igdOnce   sync.Once
 	igd       *igd
+	igdURL    *url.URL
+
+	routerOnce sync.Once
+	telemetry  routerInfo
 }
 
 var modules = map[string]func(context.Context, *run) model.Section{

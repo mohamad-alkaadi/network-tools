@@ -82,12 +82,22 @@ const extras = {
   },
   cable: () => {
     const p = state.peer;
+    const pin = el('input', { id: 'peer-pin', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: 'PIN from the other laptop', 'aria-label': 'PIN shown on the listening laptop' });
     return [
-      el('p', { class: 'muted' }, 'Plug the second laptop into the far wall port, run NetPulse on it and press Listen. Then test from this one.'),
+      el('p', { class: 'muted' }, 'Plug the second laptop into the far wall port, run NetPulse on it and press Listen. Then type the PIN it shows here and test.'),
       el('div', { class: 'actions' },
         action(state.listening ? 'Stop listening' : 'Listen as Wall Receiver', async () => { await post('/api/lan/listen', { on: !state.listening }); await load(); }),
-        action('Test Wall Port', async () => { say('Looking for the other laptop (about 15 seconds)...'); await post('/api/lan/test'); say('Wall port test finished.'); await load(); })),
-      state.listening ? el('p', {}, 'Listening. It stops by itself after 10 minutes.') : null,
+        state.listening ? null : pin,
+        state.listening ? null : action('Test Wall Port', async () => {
+          if (!/^\d{4}$/.test(pin.value)) { pin.focus(); return; }
+          say('Looking for the other laptop (about 15 seconds)...');
+          await post('/api/lan/test', { pin: pin.value });
+          say('Wall port test finished.');
+          await load();
+        })),
+      state.listening ? el('p', {}, 'Listening. Type this PIN on the other laptop: ', el('strong', { class: 'pin' }, state.listen_pin)) : null,
+      state.listening ? el('p', { class: 'muted small' }, 'It stops by itself after 10 minutes.') : null,
+      state.listen_locked ? el('p', { class: 'bad' }, 'Listening stopped after too many wrong PINs. Press Listen for a new one.') : null,
       p && p.error ? el('p', { class: 'bad' }, p.error) : null,
     ];
   },
@@ -131,8 +141,8 @@ function card(key) {
 }
 
 function render() {
-  // Do not rebuild under someone who is typing a room name.
-  const typing = document.activeElement?.id === 'room-name' ? document.activeElement.value : null;
+  // Keep what was typed, and the cursor, across rebuilds.
+  const typed = ['room-name', 'peer-pin'].map((id) => [id, $(id)?.value, document.activeElement?.id === id]);
   const scan = state.scan;
   const [word, cls] = VERDICTS[scan?.verdict] || ['Not checked yet', 'info'];
   $('verdict').textContent = word;
@@ -159,7 +169,13 @@ function render() {
         el('td', { class: d.change === 'better' ? 'good' : d.change === 'worse' ? 'bad' : false }, `${d.after} ${d.change === 'better' ? '▲' : d.change === 'worse' ? '▼' : ''}`)))));
   }
   $('grid').replaceChildren(...SECTIONS.map(card));
-  if (typing !== null) { $('room-name').value = typing; $('room-name').focus(); }
+  for (const [id, value, focused] of typed) {
+    if (!value && !focused) continue;
+    const input = $(id);
+    if (!input) continue;
+    input.value = value;
+    if (focused) input.focus();
+  }
 
   $('medium').value = state.medium || '';
   $('pair').hidden = !state.pair_url;

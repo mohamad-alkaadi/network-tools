@@ -2,19 +2,27 @@ package probes
 
 // The two-laptop wall-port tester. One laptop listens, the other discovers it
 // by UDP broadcast and measures throughput and loss across the wiring.
+//
+// The listener shows a 4-digit PIN that the tester must send with every command
+// and datagram. It keeps other devices on the LAN from using the listener; it
+// is not encryption. The PIN is never broadcast.
 
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -28,10 +36,17 @@ const (
 )
 
 const (
-	probeMsg = "NPLT1?"
-	dataMsg  = "NPLT1D"
+	probeMsg = "NPLT2?"
+	dataMsg  = "NPLT2D"
 	udpCount = 500
+	denied   = "DENIED"
+
+	// Wrong PINs before one address, or the whole listening session, is cut off.
+	maxPINFailures      = 5
+	maxPINFailuresTotal = 20
 )
+
+var errBadPIN = errors.New("the PIN was not accepted: type the PIN shown on the listening laptop (after several wrong tries, press Listen there again)")
 
 // Peer is a listening NetPulse instance.
 type Peer struct {
@@ -39,7 +54,7 @@ type Peer struct {
 	Addr     netip.Addr `json:"addr"`
 	TCPPort  int        `json:"tcp_port"`
 	UDPPort  int        `json:"udp_port"`
-	LinkMbps int        `json:"link_mbps"`
+	LinkMbps int        `json:"link_mbps,omitempty"` // learned after the PIN
 }
 
 // PeerResult is the outcome of a wall-port test.
@@ -76,6 +91,10 @@ func localNIC(ctx context.Context) (n nicInfo) {
 // Listener answers discovery and speed requests until closed or expired.
 type Listener struct {
 	TCPPort, UDPPort int
+	PIN              string
+	mu               sync.Mutex
+	failures         map[netip.Addr]int
+	totalFailures    int
 	tcp              net.Listener
 	udp              net.PacketConn
 	cancel           context.CancelFunc
@@ -84,6 +103,39 @@ type Listener struct {
 
 // Close stops listening.
 func (l *Listener) Close() { l.cancel(); l.tcp.Close(); l.udp.Close() }
+
+func newPIN() string {
+	n, _ := rand.Int(rand.Reader, big.NewInt(10000)) // crypto/rand does not fail
+	return fmt.Sprintf("%04d", n)
+}
+
+// checkPIN verifies a command from ip and counts wrong guesses.
+func (l *Listener) checkPIN(ip netip.Addr, pin string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.failures[ip] >= maxPINFailures || l.totalFailures >= maxPINFailuresTotal {
+		return false
+	}
+	if l.pinMatches(pin) {
+		return true
+	}
+	l.failures[ip]++
+	if l.totalFailures++; l.totalFailures >= maxPINFailuresTotal {
+		l.cancel()
+	}
+	return false
+}
+
+func (l *Listener) pinMatches(pin string) bool {
+	return subtle.ConstantTimeCompare([]byte(pin), []byte(l.PIN)) == 1
+}
+
+// Locked reports that too many wrong PINs ended the session.
+func (l *Listener) Locked() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.totalFailures >= maxPINFailuresTotal
+}
 
 func localPeer(a net.Addr) bool {
 	ap, err := netip.ParseAddrPort(a.String())
@@ -103,12 +155,11 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(parent, ttl)
-	l := &Listener{TCPPort: tcp.Addr().(*net.TCPAddr).Port, UDPPort: udp.LocalAddr().(*net.UDPAddr).Port, tcp: tcp, udp: udp, cancel: cancel, Done: ctx.Done()}
+	l := &Listener{TCPPort: tcp.Addr().(*net.TCPAddr).Port, UDPPort: udp.LocalAddr().(*net.UDPAddr).Port, tcp: tcp, udp: udp, cancel: cancel, Done: ctx.Done(), PIN: newPIN(), failures: map[netip.Addr]int{}}
 	go func() { <-ctx.Done(); tcp.Close(); udp.Close() }()
 
 	var received atomic.Int64
 	name, _ := os.Hostname()
-	link := localNIC(ctx).Link
 	go func() {
 		buf := make([]byte, 2048)
 		for {
@@ -121,10 +172,12 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 			}
 			switch msg := string(buf[:min(n, len(probeMsg))]); msg {
 			case probeMsg:
-				b, _ := json.Marshal(Peer{Name: name, TCPPort: l.TCPPort, UDPPort: l.UDPPort, LinkMbps: link})
+				b, _ := json.Marshal(Peer{Name: name, TCPPort: l.TCPPort, UDPPort: l.UDPPort})
 				udp.WriteTo(b, from)
 			case dataMsg:
-				received.Add(1)
+				if n >= len(dataMsg)+4 && l.pinMatches(string(buf[len(dataMsg):len(dataMsg)+4])) {
+					received.Add(1)
+				}
 			}
 		}
 	}()
@@ -143,7 +196,7 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 			case slots <- struct{}{}:
 				go func() {
 					defer func() { c.Close(); <-slots }()
-					serveLAN(ctx, c, &received)
+					l.serve(ctx, c, &received)
 				}()
 			default:
 				c.Close()
@@ -153,16 +206,27 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 	return l, nil
 }
 
-// serveLAN handles one command line: INFO, RESET, COUNT, DOWN <ms> or UP <ms>.
-func serveLAN(ctx context.Context, c net.Conn, received *atomic.Int64) {
-	c.SetDeadline(time.Now().Add(20 * time.Second))
-	br := bufio.NewReaderSize(io.LimitReader(c, 1<<62), 4096)
-	line, err := br.ReadString('\n')
-	if err != nil || len(line) > 64 {
+// serve handles one command line, "<command> <ms> <pin>", where command is
+// INFO, RESET, COUNT, DOWN or UP.
+func (l *Listener) serve(ctx context.Context, c net.Conn, received *atomic.Int64) {
+	// Short until the PIN is verified, so strangers cannot hold the few slots.
+	c.SetDeadline(time.Now().Add(3 * time.Second))
+	// ReadSlice fails once the small buffer fills, so a peer that never sends a
+	// newline cannot make us hold more than this.
+	br := bufio.NewReaderSize(c, 64)
+	line, err := br.ReadSlice('\n')
+	if err != nil {
 		return
 	}
-	cmd, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
-	ms, _ := strconv.Atoi(arg)
+	f := strings.Fields(string(line))
+	ap, _ := netip.ParseAddrPort(c.RemoteAddr().String())
+	if len(f) != 3 || !l.checkPIN(ap.Addr().Unmap(), f[2]) {
+		io.WriteString(c, denied+"\n")
+		return
+	}
+	c.SetDeadline(time.Now().Add(20 * time.Second))
+	cmd := f[0]
+	ms, _ := strconv.Atoi(f[1])
 	d := time.Duration(min(max(ms, 100), 10000)) * time.Millisecond
 	switch cmd {
 	case "INFO":
@@ -244,35 +308,42 @@ func Discover(ctx context.Context, wait time.Duration) ([]Peer, error) {
 	return peers, nil
 }
 
-func dialPeer(ctx context.Context, p Peer, cmd string) (net.Conn, error) {
+func dialPeer(ctx context.Context, p Peer, pin, cmd string, ms int) (net.Conn, error) {
 	d := net.Dialer{Timeout: 3 * time.Second}
 	c, err := d.DialContext(ctx, "tcp4", netip.AddrPortFrom(p.Addr, uint16(p.TCPPort)).String())
 	if err != nil {
 		return nil, err
 	}
 	c.SetDeadline(time.Now().Add(20 * time.Second))
-	if _, err := io.WriteString(c, cmd+"\n"); err != nil {
+	if _, err := fmt.Fprintf(c, "%s %d %s\n", cmd, ms, pin); err != nil {
 		c.Close()
 		return nil, err
 	}
 	return c, nil
 }
 
-func ask(ctx context.Context, p Peer, cmd string) (string, error) {
-	c, err := dialPeer(ctx, p, cmd)
+func ask(ctx context.Context, p Peer, pin, cmd string) (string, error) {
+	c, err := dialPeer(ctx, p, pin, cmd, 0)
 	if err != nil {
 		return "", err
 	}
 	defer c.Close()
-	return bufio.NewReader(io.LimitReader(c, 1024)).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(c, 1024)).ReadString('\n')
+	if strings.TrimSpace(line) == denied {
+		return "", errBadPIN
+	}
+	return line, err
 }
 
-func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, error) {
+func runPeerTest(ctx context.Context, p Peer, pin string, each time.Duration) (PeerResult, error) {
 	res := PeerResult{Time: time.Now(), Found: true, Peer: p}
 	before := localNIC(ctx)
 	res.LocalLink = before.Link
 	var remote nicInfo
-	line, err := ask(ctx, p, "INFO")
+	line, err := ask(ctx, p, pin, "INFO")
+	if errors.Is(err, errBadPIN) {
+		return res, err
+	}
 	if err != nil {
 		return res, fmt.Errorf("found the other laptop but could not connect (check its firewall): %w", err)
 	}
@@ -281,7 +352,7 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 	ms := int(each / time.Millisecond)
 
 	// Receive.
-	c, err := dialPeer(ctx, p, "DOWN "+strconv.Itoa(ms))
+	c, err := dialPeer(ctx, p, pin, "DOWN", ms)
 	if err != nil {
 		return res, err
 	}
@@ -294,7 +365,7 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 	c.Close()
 
 	// Send.
-	c, err = dialPeer(ctx, p, "UP "+strconv.Itoa(ms))
+	c, err = dialPeer(ctx, p, pin, "UP", ms)
 	if err != nil {
 		buffers.Put(buf)
 		return res, err
@@ -310,7 +381,7 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 	buffers.Put(buf)
 	c.(*net.TCPConn).CloseWrite()
 	c.SetReadDeadline(time.Now().Add(8 * time.Second))
-	reply, err := bufio.NewReader(c).ReadString('\n')
+	reply, err := bufio.NewReader(io.LimitReader(c, 64)).ReadString('\n')
 	got, convErr := strconv.ParseInt(strings.TrimSpace(reply), 10, 64)
 	if err != nil || convErr != nil {
 		return res, errors.New("the other laptop did not confirm the upload")
@@ -318,18 +389,18 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 	res.UpMbps = float64(got) * 8 / time.Since(start).Seconds() / 1e6
 
 	// Datagram loss.
-	if _, err := ask(ctx, p, "RESET"); err == nil && p.UDPPort > 0 {
+	if _, err := ask(ctx, p, pin, "RESET"); err == nil && p.UDPPort > 0 {
 		u, err := net.Dial("udp4", netip.AddrPortFrom(p.Addr, uint16(p.UDPPort)).String())
 		if err == nil {
 			pkt := make([]byte, 1200)
-			copy(pkt, dataMsg)
+			copy(pkt, dataMsg+pin)
 			for range udpCount {
 				u.Write(pkt)
 				time.Sleep(time.Millisecond)
 			}
 			u.Close()
 			time.Sleep(200 * time.Millisecond)
-			if line, err := ask(ctx, p, "COUNT"); err == nil {
+			if line, err := ask(ctx, p, pin, "COUNT"); err == nil {
 				got, _ := strconv.Atoi(strings.TrimSpace(line))
 				res.UDPLoss = max(0, 100*float64(udpCount-got)/udpCount)
 			}
@@ -337,7 +408,7 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 	}
 	after := localNIC(ctx)
 	res.LocalErrors = after.Errors - min(before.Errors, after.Errors)
-	if line, err := ask(ctx, p, "INFO"); err == nil {
+	if line, err := ask(ctx, p, pin, "INFO"); err == nil {
 		var end nicInfo
 		if json.Unmarshal([]byte(line), &end) == nil {
 			res.PeerErrors = end.Errors - min(remote.Errors, end.Errors)
@@ -347,7 +418,7 @@ func runPeerTest(ctx context.Context, p Peer, each time.Duration) (PeerResult, e
 }
 
 // TestWallPort finds a listener and measures the path to it.
-func TestWallPort(ctx context.Context) PeerResult {
+func TestWallPort(ctx context.Context, pin string) PeerResult {
 	peers, err := Discover(ctx, 3*time.Second)
 	if err != nil || len(peers) == 0 {
 		r := PeerResult{Time: time.Now(), LocalLink: localNIC(ctx).Link,
@@ -357,7 +428,13 @@ func TestWallPort(ctx context.Context) PeerResult {
 		}
 		return r
 	}
-	res, err := runPeerTest(ctx, peers[0], 5*time.Second)
+	// Several laptops may be listening; the PIN picks the one meant.
+	var res PeerResult
+	for _, p := range peers {
+		if res, err = runPeerTest(ctx, p, pin, 5*time.Second); !errors.Is(err, errBadPIN) {
+			break
+		}
+	}
 	if err != nil {
 		res.Error = err.Error()
 	}

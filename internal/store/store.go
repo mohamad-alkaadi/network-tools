@@ -250,6 +250,9 @@ func (s *Store) AddDeviceSpeed(d model.DeviceSpeed) error {
 		return err
 	}
 	_, err = s.db.Exec("INSERT INTO device_speeds(ip,ts,json) VALUES(?,?,?) ON CONFLICT(ip) DO UPDATE SET ts=excluded.ts, json=excluded.json", d.IP, d.Time.Unix(), string(b))
+	if err == nil {
+		_, err = s.db.Exec("DELETE FROM device_speeds WHERE ip NOT IN (SELECT ip FROM device_speeds ORDER BY ts DESC LIMIT ?)", keep)
+	}
 	return err
 }
 

@@ -85,6 +85,9 @@ func benchmarksJSON() ([]byte, error) {
 		"Delay to well-known public servers.", "It sets how responsive websites and games feel.",
 		"Reduce internet latency|Use a cable|Stop background downloads")
 
+	enum("wan.link_status", "wan", "Router's internet line", 3, "up", "", "Up (the line is connected)",
+		"Whether the router sees a live connection on its internet port or line.", "If it is down, nothing in the home can reach the internet.",
+		"Restore the internet line|Check the cable from the wall to the router or modem|Power the modem and router off for one minute|Contact your provider if it stays down")
 	num("wan.ds_power", "wan", "Downstream signal power", "dBmV", "range", 3, band(-7, 7, -15, 15),
 		"Signal level the cable modem receives.", "Levels outside the range cause dropouts and slow speeds.",
 		"Fix the cable signal level|Tighten every coax connector by hand|Remove unused splitters|Ask your cable provider for a technician visit")
@@ -224,7 +227,7 @@ var features = map[string]bench.Feature{
 		"It tells you whether you get what you pay for and whether calls survive a busy household.", "Test wired first, restart the modem and router, and enable SQM if the grade is C or worse."),
 	"multihop": explain("Where is the fault?", "Probes your router, modem, provider and the public internet side by side.",
 		"The first hop that loses data shows whether to blame your home or your provider.", "Loss at the router: fix Wi-Fi or cabling. Loss beyond it: send the report to your provider."),
-	"wan": explain("Internet line", "Identifies your connection type and reads the modem's signal page where available.",
+	"wan": explain("Internet line", "Identifies your connection type, and reads the modem's signal page and the router's line status where they are shared.",
 		"Normal values differ between fiber, cable, DSL and mobile.", "Keep connectors tight, avoid splitters, and give your provider the signal readings."),
 	"wifi": explain("Wi-Fi & room test", "Signal, channel, width and security, plus a room-by-room walk-through.",
 		"Most home complaints are weak or crowded Wi-Fi.", "Centre the router, pick a clear channel, use WPA2/WPA3 and add wired access points."),
