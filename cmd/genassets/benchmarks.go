@@ -285,7 +285,7 @@ var hostRules = map[string]bench.HostRule{
 		"Confirm you trust where it came from|Install the official version instead|Delete the download if unsure"),
 	"raw_ip": rule("review", "Talks to a bare internet address", "The address has no name in DNS and does not belong to a large, well-known provider.",
 		"Look up the address owner|Check the program is one you expect to go online"),
-	"upload": rule("review", "Uploading heavily in the background", "A program that is not a browser, sync or call app is sending more than 500 KB/s.",
+	"upload": rule("review", "Uploading heavily in the background", "A program is sending more than 500 KB/s and is not a known browser, sync or call app installed in a standard folder.",
 		"Check whether a backup or update is running|End the program if you do not recognise it"),
 	"risky_port": rule("review", "Remote-access or file port open", "This service lets others log in or read files, and other devices can reach it.",
 		"Turn the service off if you do not use it|Use a strong password and keep it updated|Never forward this port on the router"),
@@ -305,6 +305,11 @@ var hostParams = bench.HostParams{
 	SystemNames:   values("system svchost lsass services wininit spoolsv"),
 	// Google, Cloudflare, Akamai, Amazon, Microsoft, Apple, Fastly, Meta, GitHub.
 	TrustedASNs: []uint32{15169, 396982, 13335, 20940, 16625, 16509, 14618, 8075, 714, 6185, 54113, 32934, 36459},
+	// Legal names as they appear in asn.bin, with the leading space or comma that
+	// keeps look-alikes and rented servers (e.g. "Akamai Connected Cloud") out.
+	TrustedOrgs: []string{" anthropic, ", " cloudflare, ", " cloudflare inc", " amazon.com", " amazon technologies",
+		" amazon data services", " google llc", " microsoft corp", " apple inc", " akamai technologies",
+		" akamai international", " fastly, inc", " github, inc", " facebook"},
 }
 
 func rule(level, label, what, fix string) bench.HostRule {

@@ -71,6 +71,7 @@ type HostParams struct {
 	SystemPorts   []int    `json:"system_ports"` // opened by Windows itself
 	SystemNames   []string `json:"system_names"`
 	TrustedASNs   []uint32 `json:"trusted_asns"` // large providers that often lack reverse DNS
+	TrustedOrgs   []string `json:"trusted_orgs"` // same, by organisation name, on port 443 only
 }
 
 // Dictionary is the parsed benchmarks.json.

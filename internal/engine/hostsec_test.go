@@ -38,7 +38,7 @@ func TestHostRules(t *testing.T) {
 		{"c2 on loopback", model.HostProcess{Name: "x", Conns: []model.HostSocket{conn("127.0.0.1", 6667, "", 0)}}, model.Normal, nil},
 		{"raw ip", model.HostProcess{Name: "x", Conns: []model.HostSocket{bare}}, model.Review, []string{"raw_ip"}},
 		{"unknown uploader", model.HostProcess{Name: "x", UpKBs: 900, Conns: []model.HostSocket{named}}, model.Review, []string{"upload"}},
-		{"sync uploader", model.HostProcess{Name: "Dropbox", UpKBs: 900, Conns: []model.HostSocket{named}}, model.Normal, nil},
+		{"sync uploader", model.HostProcess{Name: "Dropbox", Path: "/opt/dropbox/dropbox", UpKBs: 900, Conns: []model.HostSocket{named}}, model.Normal, nil},
 		{"small upload", model.HostProcess{Name: "x", UpKBs: 400, Conns: []model.HostSocket{named}}, model.Normal, nil},
 		{"upload to a raw ip", model.HostProcess{Name: "x", UpKBs: 900, Conns: []model.HostSocket{bare}}, model.Suspicious, []string{"raw_ip", "upload"}},
 		{"telnet open", model.HostProcess{Name: "telnetd", Ports: []model.HostSocket{listen("tcp", "0.0.0.0", 23)}}, model.Review, []string{"risky_port"}},
@@ -99,5 +99,74 @@ func TestBorrowedNameIsNotTrusted(t *testing.T) {
 	ScoreHost(h)
 	if !slices.Equal(h.Processes[0].Reasons, []string{"download_exec", "upload"}) {
 		t.Fatal(h.Processes[0].Reasons)
+	}
+}
+
+// Without a reverse-DNS name, a large provider on 443 is not worth a look.
+func TestProviderOrganisationOnHTTPSIsNormal(t *testing.T) {
+	for _, c := range []struct {
+		owner string
+		port  int
+		level string
+	}{
+		{"ANTHROPIC - Anthropic, PBC", 443, model.Normal},
+		{"CLOUDFLARENET - Cloudflare, Inc.", 443, model.Normal},
+		{"AMAZON-AS - Amazon.com, Inc.", 443, model.Normal},
+		{"GOOGLE-2 - Google LLC", 443, model.Normal},
+		{"MICROSOFT-CORP-AS - Microsoft Corporation", 443, model.Normal},
+		{"APPLE-ENGINEERING - Apple Inc.", 443, model.Normal},
+		{"AKAMAI-AMS Akamai International B.V.", 443, model.Normal},
+		{"FASTLY-IT - Fastly, Inc.", 443, model.Normal},
+		{"ANTHROPIC - Anthropic, PBC", 8443, model.Review},
+		{"AKAMAI-LINODE-AP - Akamai Connected Cloud", 443, model.Review}, // rented servers
+		{"STAYPINEAPPLE - Pineapple Hospitality Company", 443, model.Review},
+		{"GOOGLE-PEER - rootcloud LLC", 443, model.Review},
+		{"", 443, model.Review},
+	} {
+		s := conn("203.0.113.9", c.port, "", 64500)
+		s.Owner = c.owner
+		h := &model.HostReport{Resolved: true, Processes: []model.HostProcess{{Name: "x", Conns: []model.HostSocket{s}}}}
+		if err := ScoreHost(h); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.Processes[0].Level; got != c.level {
+			t.Errorf("%q:%d: %s, want %s", c.owner, c.port, got, c.level)
+		}
+	}
+}
+
+// A known sender is exempt from the upload rule only when installed system-wide.
+func TestUploaderMustBeInstalled(t *testing.T) {
+	for _, c := range []struct {
+		name, path string
+		trusted    bool
+	}{
+		{"chrome", "/opt/google/chrome/chrome", true},
+		{"firefox", "/usr/bin/firefox", true},
+		{"firefox", "/usr/lib/firefox/firefox", true},
+		{"firefox", "/snap/firefox/4793/usr/lib/firefox/firefox", true},
+		{"firefox", "/app/lib/firefox/firefox", true}, // Flatpak
+		{"Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", true},
+		{"nsurlsessiond", "/usr/libexec/nsurlsessiond", true},
+		{"bird", "/System/Library/PrivateFrameworks/CloudDocs.framework/bird", true},
+		{"chrome", `C:\Program Files\Google\Chrome\Application\chrome.exe`, true},
+		{"Dropbox", `c:\program files (x86)\Dropbox\Client\Dropbox.exe`, true},
+		{"chrome", "", false},
+		{"chrome", "chrome", false},
+		{"chrome", "/home/a/.local/chrome", false},
+		{"chrome", "/opt/../home/a/chrome", false},
+		{"chrome", "/optional/chrome", false},
+		{"chrome", "/System/Volumes/Data/Users/a/chrome", false},
+		{"chrome", `C:\Users\a\AppData\Roaming\chrome.exe`, false},
+		{"chrome", `C:\Users\a\Program Files\chrome.exe`, false},
+		{"chrome", "/home/a/C:/Program Files/chrome", false},
+	} {
+		h := &model.HostReport{Processes: []model.HostProcess{{Name: c.name, Path: c.path, UpKBs: 900}}}
+		if err := ScoreHost(h); err != nil {
+			t.Fatal(err)
+		}
+		if got := !slices.Contains(h.Processes[0].Reasons, "upload"); got != c.trusted {
+			t.Errorf("%s at %q: trusted=%v, want %v", c.name, c.path, got, c.trusted)
+		}
 	}
 }

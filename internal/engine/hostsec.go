@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 
@@ -66,7 +67,7 @@ func scoreProcess(d *bench.Dictionary, p *model.HostProcess, resolved bool) {
 			whole(code)
 		}
 	}
-	if p.UpKBs > d.HostParams.UploadKBs && !p.Self && (pathRule(p.Path) != "" || !knownUploader(d.HostParams, p.Name)) {
+	if p.UpKBs > d.HostParams.UploadKBs && !p.Self && !(installed(p.Path) && knownUploader(d.HostParams, p.Name)) {
 		whole("upload")
 		if rawIP { // heavy sending to an address nobody can name
 			p.Level = model.Suspicious
@@ -89,6 +90,23 @@ func pathRule(path string) string {
 		return "download_exec"
 	}
 	return ""
+}
+
+// installDirs are where installers put programs and ordinary users cannot write.
+var installDirs = []string{"/usr/", "/bin/", "/sbin/", "/opt/", "/snap/", "/app/", "/var/lib/flatpak/",
+	"/applications/", "/system/library/", "/system/applications/"}
+
+var windowsInstallDirs = []string{"/program files/", "/program files (x86)/", "/windows/system32/"}
+
+// installed reports whether a program runs from a system or application folder.
+// A name is free to borrow; writing to these folders needs an administrator.
+func installed(exe string) bool {
+	p := path.Clean(strings.ToLower(strings.ReplaceAll(exe, `\`, "/")))
+	dirs := installDirs
+	if len(p) > 2 && p[1] == ':' { // Windows drive letter
+		p, dirs = p[2:], windowsInstallDirs
+	}
+	return slices.ContainsFunc(dirs, func(d string) bool { return strings.HasPrefix(p, d) })
 }
 
 // exposed reports whether other devices can reach a socket bound to ip.
@@ -138,10 +156,18 @@ func connRule(params bench.HostParams, p *model.HostProcess, s *model.HostSocket
 			return "c2_port"
 		}
 		return "c2_lan"
-	case !inbound && resolved && public && s.Name == "" && !s.NameUnknown && !slices.Contains(params.TrustedASNs, s.ASN):
+	case !inbound && resolved && public && s.Name == "" && !s.NameUnknown && !slices.Contains(params.TrustedASNs, s.ASN) &&
+		!(s.RemotePort == 443 && provider(params, s.Owner)):
 		return "raw_ip"
 	}
 	return ""
+}
+
+// provider reports whether the address owner is a large cloud, CDN or software
+// company, whose servers often have no reverse-DNS name.
+func provider(params bench.HostParams, owner string) bool {
+	owner = strings.ToLower(owner)
+	return slices.ContainsFunc(params.TrustedOrgs, func(o string) bool { return strings.Contains(owner, o) })
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")

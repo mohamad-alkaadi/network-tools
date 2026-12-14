@@ -1665,7 +1665,7 @@
   "upload": {
    "level": "review",
    "label": "Uploading heavily in the background",
-   "what": "A program that is not a browser, sync or call app is sending more than 500 KB/s.",
+   "what": "A program is sending more than 500 KB/s and is not a known browser, sync or call app installed in a standard folder.",
    "improve": [
     "Check whether a backup or update is running",
     "End the program if you do not recognise it"
@@ -1788,6 +1788,22 @@
    54113,
    32934,
    36459
+  ],
+  "trusted_orgs": [
+   " anthropic, ",
+   " cloudflare, ",
+   " cloudflare inc",
+   " amazon.com",
+   " amazon technologies",
+   " amazon data services",
+   " google llc",
+   " microsoft corp",
+   " apple inc",
+   " akamai technologies",
+   " akamai international",
+   " fastly, inc",
+   " github, inc",
+   " facebook"
   ]
  }
 }
