@@ -68,6 +68,7 @@ var (
 	line   = rgb{214, 219, 226}
 	shade  = rgb{243, 245, 248}
 	colors = map[string]rgb{bench.Good: {16, 122, 87}, bench.Fair: {176, 108, 0}, bench.Bad: {194, 52, 40}, bench.Info: muted,
+		model.Normal: {16, 122, 87}, model.Review: {176, 108, 0}, model.Suspicious: {194, 52, 40},
 		engine.Healthy: {16, 122, 87}, engine.Attention: {176, 108, 0}, engine.Problem: {194, 52, 40}}
 )
 
@@ -183,10 +184,13 @@ func (d *doc) table(widths []float64, head []string, rows [][]string, status int
 	d.Ln(2)
 }
 
-// columnWidths shares the page according to the longest text in each column.
+// columnWidths gives short columns the room their text needs and shares the
+// rest of the page among the long ones.
 func columnWidths(t model.Table) []float64 {
+	const short, perRune, pad = 14, 1.75, 3.0
 	w := make([]float64, len(t.Columns))
-	total := 0.0
+	var fixed, flexible float64
+	long := make([]bool, len(w))
 	for i, c := range t.Columns {
 		longest := len([]rune(c))
 		for _, r := range t.Rows {
@@ -194,11 +198,24 @@ func columnWidths(t model.Table) []float64 {
 				longest = max(longest, len([]rune(r[i])))
 			}
 		}
-		w[i] = float64(min(max(longest, 8), 40))
-		total += w[i]
+		if long[i] = longest > short; long[i] {
+			w[i] = float64(min(longest, 40))
+			flexible += w[i]
+		} else {
+			w[i] = float64(max(longest, 4))*perRune + pad
+			fixed += w[i]
+		}
 	}
+	// With no long column, or too little room left, everything scales.
+	rest := width - fixed
+	all := flexible == 0 || rest < width/4
 	for i := range w {
-		w[i] *= width / total
+		switch {
+		case all:
+			w[i] *= width / (fixed + flexible)
+		case long[i]:
+			w[i] *= rest / flexible
+		}
 	}
 	return w
 }
@@ -328,7 +345,11 @@ func Build(w io.Writer, s *model.Scan, o Options) error {
 			d.room(22)
 			d.Ln(1)
 			d.para("Technical evidence: "+t.Title, "B", 9.5, muted)
-			d.table(columnWidths(t), t.Columns, t.Rows, slices.Index(t.Columns, "Safety"))
+			status := slices.Index(t.Columns, "Safety")
+			if status < 0 {
+				status = slices.Index(t.Columns, "Verdict")
+			}
+			d.table(columnWidths(t), t.Columns, t.Rows, status)
 		}
 	}
 

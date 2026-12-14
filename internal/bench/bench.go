@@ -20,7 +20,7 @@ const (
 )
 
 // SectionKeys lists the report sections in display order.
-var SectionKeys = []string{"speed", "multihop", "wan", "wifi", "cable", "devices", "printers", "call_dns", "transit_interception", "security", "watchdog"}
+var SectionKeys = []string{"speed", "multihop", "wan", "wifi", "cable", "devices", "printers", "call_dns", "transit_interception", "security", "host_security", "watchdog"}
 
 // Threshold holds limits: one number for higher/lower, [min,max] for range.
 type Threshold struct {
@@ -53,11 +53,34 @@ type Feature struct {
 	Improve string `json:"improve"`
 }
 
+// HostRule explains one reason a program or port was flagged.
+type HostRule struct {
+	Level string   `json:"level"` // review or suspicious
+	Label string   `json:"label"`
+	What  string   `json:"what"`
+	Fix   []string `json:"improve"`
+}
+
+// HostParams are the lists the host security rules match against.
+type HostParams struct {
+	C2Ports       []int    `json:"c2_ports"`
+	UploadKBs     float64  `json:"upload_kbs"`     // sustained upload worth a look
+	Uploaders     []string `json:"uploaders"`      // browsers, sync and call programs
+	ExpectedPorts []int    `json:"expected_ports"` // discovery and address services
+	RiskyPorts    []int    `json:"risky_ports"`
+	SystemPorts   []int    `json:"system_ports"` // opened by Windows itself
+	SystemNames   []string `json:"system_names"`
+	TrustedASNs   []uint32 `json:"trusted_asns"` // large providers that often lack reverse DNS
+}
+
 // Dictionary is the parsed benchmarks.json.
 type Dictionary struct {
 	Version  string             `json:"version"`
 	Metrics  map[string]Metric  `json:"metrics"`
 	Features map[string]Feature `json:"features"`
+
+	HostRules  map[string]HostRule `json:"host_rules"`
+	HostParams HostParams          `json:"host_params"`
 }
 
 // Load parses the embedded dictionary once.
@@ -96,7 +119,7 @@ func (d *Dictionary) Eval(id, medium string, n float64, token string) (status, n
 	unit := m.Unit
 	switch m.Direction {
 	case "higher":
-		normal = fmt.Sprintf("%g %s or more", t.Good[0], unit)
+		normal = strings.TrimSpace(fmt.Sprintf("%g %s", t.Good[0], unit)) + " or more"
 		switch {
 		case n >= t.Good[0]:
 			return Good, normal
@@ -104,7 +127,7 @@ func (d *Dictionary) Eval(id, medium string, n float64, token string) (status, n
 			return Fair, normal
 		}
 	case "lower":
-		normal = fmt.Sprintf("%g %s or less", t.Good[0], unit)
+		normal = strings.TrimSpace(fmt.Sprintf("%g %s", t.Good[0], unit)) + " or less"
 		switch {
 		case n <= t.Good[0]:
 			return Good, normal

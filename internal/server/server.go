@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"netpulse/internal/model"
 	"netpulse/internal/probes"
 	"netpulse/internal/store"
 	"netpulse/web"
@@ -48,11 +49,15 @@ type Server struct {
 	watched  bool
 
 	requests *limiter // unpaired devices only
+
+	collectHost func(context.Context, bool) (*model.HostReport, error)
+	hostMu      sync.Mutex // one look at the sockets at a time
+	host        *model.HostReport
 }
 
 // New creates a server. Background work stops when ctx is cancelled.
 func New(ctx context.Context, st *store.Store, cfg Config) *Server {
-	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, requests: newLimiter(unpairedRate, unpairedBurst)}
+	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, collectHost: probes.CollectHost, requests: newLimiter(unpairedRate, unpairedBurst)}
 }
 
 func localIPs() []string {
@@ -169,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("GET /api/benchmarks", s.benchmarks)
 	mux.HandleFunc("GET /api/events", s.sse)
+	mux.HandleFunc("GET /api/host", s.hostLive)
 	mux.HandleFunc("GET /api/report/pdf", s.reportPDF)
 	mux.HandleFunc("GET /api/qr.png", s.qrCode)
 	mux.HandleFunc("POST /api/scan", s.startScan)

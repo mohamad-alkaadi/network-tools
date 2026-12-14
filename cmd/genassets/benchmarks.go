@@ -30,7 +30,8 @@ func values(s string) []string {
 }
 
 func benchmarksJSON() ([]byte, error) {
-	d := bench.Dictionary{Version: "1.0", Metrics: map[string]bench.Metric{}, Features: features}
+	d := bench.Dictionary{Version: "1.1", Metrics: map[string]bench.Metric{}, Features: features,
+		HostRules: hostRules, HostParams: hostParams}
 	// fix is "title|step|step...".
 	add := func(id, section, label, unit, dir string, weight int, t th, what, why, fix string) {
 		f := strings.Split(fix, "|")
@@ -215,6 +216,22 @@ func benchmarksJSON() ([]byte, error) {
 		"Inbound doors opened on the router, usually automatically by UPnP.", "Each one exposes a device to the whole internet.",
 		"Close unneeded port forwards|Review the list in the report|Disable UPnP in the router if you do not need it")
 
+	num("host.suspicious", "host_security", "Suspicious programs", "", "lower", 3, limits(0, 0),
+		"Programs on this computer that behave the way spyware or remote-access tools do.", "Such a program may be sending your data away or letting someone in.",
+		"Check the suspicious programs|Open the program in the list and read why it was flagged|If you do not recognise it, disconnect from the internet and run a full antivirus scan|Change important passwords from another device")
+	num("host.review", "host_security", "Programs to review", "", "lower", 1, limits(0, 1000),
+		"Programs that are unusual but often harmless.", "A quick look confirms that you know each one.",
+		"Look over the flagged programs|Open each one and check you installed it on purpose|Uninstall software you no longer use")
+	num("host.exposed_ports", "host_security", "Ports open to your network", "", "lower", 1, limits(0, 1000),
+		"Services on this computer that other devices on the network can reach.", "Every open port is a door; on public Wi-Fi strangers can knock on it.",
+		"Close ports you do not need|Quit or uninstall the program that owns the port|Set it to listen on 127.0.0.1 only|Keep the system firewall switched on")
+	add("host.download", "host_security", "App download at last check", "", "info", 0, nil,
+		"Total data this computer's programs were receiving while measured.", "It shows what is using your line right now.",
+		"Find a heavy app|Sort the list by download and close what you do not need")
+	add("host.upload", "host_security", "App upload at last check", "", "info", 0, nil,
+		"Total data this computer's programs were sending while measured.", "A large unexplained upload can mean a backup, or data being taken.",
+		"Find a heavy app|Sort the list by upload and check each large sender")
+
 	num("watchdog.outages", "watchdog", "Dropouts in 24 hours", "", "lower", 3, limits(0, 2),
 		"Times the background monitor lost the router, provider or internet.", "It catches evening dropouts that a single test misses.",
 		"Chase intermittent dropouts|Check which hop fails in the outage log|Send the log to your provider if the failures are beyond your router")
@@ -243,10 +260,53 @@ var features = map[string]bench.Feature{
 		"It reveals provider detours and anything reading your traffic.", "Remove unknown certificates and proxies; report bad routes to your provider."),
 	"security": explain("Port security", "Checks which services are open on your devices and exposed to the internet.",
 		"Old protocols and open ports are how home devices get taken over.", "Disable Telnet, FTP and UPnP, and keep firmware updated."),
+	"host_security": explain("My Laptop Security & App Traffic", "Lists the programs on this computer that are using the network, the ports they open, who they talk to and how fast.",
+		"Spyware and forgotten software show up here as open ports or unexpected connections.", "Open anything flagged, remove software you do not recognise, and keep the firewall on. A flag is a prompt to check, not proof of infection."),
 	"watchdog": explain("24-hour watchdog", "Pings each checkpoint every 30 seconds and logs outages.",
 		"Intermittent faults rarely happen while you are testing.", "Leave it running overnight, then export the report."),
 }
 
 func explain(title, what, why, improve string) bench.Feature {
 	return bench.Feature{Title: title, What: what, Why: why, Improve: improve}
+}
+
+var hostRules = map[string]bench.HostRule{
+	"temp_exec": rule("suspicious", "Runs from a temporary folder", "Installed software does not normally run from a temporary folder; malware often does.",
+		"Note the program's location|Disconnect from the internet if you did not start it|Run a full antivirus scan"),
+	"c2_port": rule("suspicious", "Connects on a known backdoor port", "This remote port is a common default for remote-control tools and botnets.",
+		"Check what the program is|Look up the remote address|If unexpected, end the program and scan the computer"),
+	"c2_lan": rule("review", "Uses a backdoor-style port on your network", "The port is a common default for remote-control tools, but the other end is on your own network.",
+		"Confirm you know the other device|Turn off debugging features such as wireless ADB when done"),
+	"c2_listen": rule("review", "Waits on a backdoor-style port", "This port is a common default for remote-control tools, and other devices can reach it.",
+		"Check which program opened it|Close it if you did not set it up"),
+	"app_mount": rule("review", "Runs from a mounted app image", "Portable app images run from a temporary mount. Usually harmless if you launched one.",
+		"Confirm you started this app yourself|Download app images only from the maker's site"),
+	"download_exec": rule("review", "Runs from your Downloads folder", "Software run straight from Downloads was never properly installed and is a common way in.",
+		"Confirm you trust where it came from|Install the official version instead|Delete the download if unsure"),
+	"raw_ip": rule("review", "Talks to a bare internet address", "The address has no name in DNS and does not belong to a large, well-known provider.",
+		"Look up the address owner|Check the program is one you expect to go online"),
+	"upload": rule("review", "Uploading heavily in the background", "A program that is not a browser, sync or call app is sending more than 500 KB/s.",
+		"Check whether a backup or update is running|End the program if you do not recognise it"),
+	"risky_port": rule("review", "Remote-access or file port open", "This service lets others log in or read files, and other devices can reach it.",
+		"Turn the service off if you do not use it|Use a strong password and keep it updated|Never forward this port on the router"),
+	"exposed_port": rule("review", "Port open to other devices", "The program accepts connections from the network, not just from this computer.",
+		"Check you expect this program to accept connections|Set it to listen on 127.0.0.1 only, or close it"),
+}
+
+var hostParams = bench.HostParams{
+	C2Ports:   []int{1337, 4444, 5555, 6667, 31337},
+	UploadKBs: 500,
+	Uploaders: values("firefox chrome chromium msedge brave opera vivaldi safari webkit com.apple.webkit librewolf zen " +
+		"dropbox onedrive googledrive drivefs icloud cloudd bird nsurlsessiond syncthing rclone nextcloud megasync insync backblaze bzfilelist " +
+		"zoom teams skype slack discord webex facetime avconferenced signal telegram whatsapp obs steam ssh scp rsync git"),
+	ExpectedPorts: []int{67, 68, 123, 137, 138, 546, 547, 1900, 3702, 5353, 5355},
+	RiskyPorts:    []int{21, 22, 23, 135, 139, 445, 1433, 3306, 3389, 5432, 5900, 5901, 6379, 9200, 11211, 27017},
+	SystemPorts:   []int{135, 139, 445, 5040, 5357, 7680},
+	SystemNames:   values("system svchost lsass services wininit spoolsv"),
+	// Google, Cloudflare, Akamai, Amazon, Microsoft, Apple, Fastly, Meta, GitHub.
+	TrustedASNs: []uint32{15169, 396982, 13335, 20940, 16625, 16509, 14618, 8075, 714, 6185, 54113, 32934, 36459},
+}
+
+func rule(level, label, what, fix string) bench.HostRule {
+	return bench.HostRule{Level: level, Label: label, What: what, Fix: strings.Split(fix, "|")}
 }

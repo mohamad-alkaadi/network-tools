@@ -1,5 +1,5 @@
 {
- "version": "1.0",
+ "version": "1.1",
  "metrics": {
   "cable.link_speed": {
    "section": "cable",
@@ -499,6 +499,101 @@
     "Move closer to the router",
     "Switch to the 5 GHz or 6 GHz network",
     "Use a cable"
+   ]
+  },
+  "host.download": {
+   "section": "host_security",
+   "label": "App download at last check",
+   "direction": "info",
+   "weight": 0,
+   "what": "Total data this computer's programs were receiving while measured.",
+   "why": "It shows what is using your line right now.",
+   "fix_title": "Find a heavy app",
+   "improve": [
+    "Sort the list by download and close what you do not need"
+   ]
+  },
+  "host.exposed_ports": {
+   "section": "host_security",
+   "label": "Ports open to your network",
+   "direction": "lower",
+   "weight": 1,
+   "thresholds": {
+    "default": {
+     "good": [
+      0
+     ],
+     "fair": [
+      1000
+     ]
+    }
+   },
+   "what": "Services on this computer that other devices on the network can reach.",
+   "why": "Every open port is a door; on public Wi-Fi strangers can knock on it.",
+   "fix_title": "Close ports you do not need",
+   "improve": [
+    "Quit or uninstall the program that owns the port",
+    "Set it to listen on 127.0.0.1 only",
+    "Keep the system firewall switched on"
+   ]
+  },
+  "host.review": {
+   "section": "host_security",
+   "label": "Programs to review",
+   "direction": "lower",
+   "weight": 1,
+   "thresholds": {
+    "default": {
+     "good": [
+      0
+     ],
+     "fair": [
+      1000
+     ]
+    }
+   },
+   "what": "Programs that are unusual but often harmless.",
+   "why": "A quick look confirms that you know each one.",
+   "fix_title": "Look over the flagged programs",
+   "improve": [
+    "Open each one and check you installed it on purpose",
+    "Uninstall software you no longer use"
+   ]
+  },
+  "host.suspicious": {
+   "section": "host_security",
+   "label": "Suspicious programs",
+   "direction": "lower",
+   "weight": 3,
+   "thresholds": {
+    "default": {
+     "good": [
+      0
+     ],
+     "fair": [
+      0
+     ]
+    }
+   },
+   "what": "Programs on this computer that behave the way spyware or remote-access tools do.",
+   "why": "Such a program may be sending your data away or letting someone in.",
+   "fix_title": "Check the suspicious programs",
+   "improve": [
+    "Open the program in the list and read why it was flagged",
+    "If you do not recognise it, disconnect from the internet and run a full antivirus scan",
+    "Change important passwords from another device"
+   ]
+  },
+  "host.upload": {
+   "section": "host_security",
+   "label": "App upload at last check",
+   "direction": "info",
+   "weight": 0,
+   "what": "Total data this computer's programs were sending while measured.",
+   "why": "A large unexplained upload can mean a backup, or data being taken.",
+   "fix_title": "Find a heavy app",
+   "improve": [
+    "Sort the list by upload and check each large sender"
    ]
   },
   "lan.broadcast_rate": {
@@ -1426,6 +1521,12 @@
    "why": "Unknown or greedy devices slow everyone down.",
    "improve": "Remove unknown devices, change the Wi-Fi password and schedule large backups overnight."
   },
+  "host_security": {
+   "title": "My Laptop Security \u0026 App Traffic",
+   "what": "Lists the programs on this computer that are using the network, the ports they open, who they talk to and how fast.",
+   "why": "Spyware and forgotten software show up here as open ports or unexpected connections.",
+   "improve": "Open anything flagged, remove software you do not recognise, and keep the firewall on. A flag is a prompt to check, not proof of infection."
+  },
   "multihop": {
    "title": "Where is the fault?",
    "what": "Probes your router, modem, provider and the public internet side by side.",
@@ -1474,5 +1575,219 @@
    "why": "Most home complaints are weak or crowded Wi-Fi.",
    "improve": "Centre the router, pick a clear channel, use WPA2/WPA3 and add wired access points."
   }
+ },
+ "host_rules": {
+  "app_mount": {
+   "level": "review",
+   "label": "Runs from a mounted app image",
+   "what": "Portable app images run from a temporary mount. Usually harmless if you launched one.",
+   "improve": [
+    "Confirm you started this app yourself",
+    "Download app images only from the maker's site"
+   ]
+  },
+  "c2_lan": {
+   "level": "review",
+   "label": "Uses a backdoor-style port on your network",
+   "what": "The port is a common default for remote-control tools, but the other end is on your own network.",
+   "improve": [
+    "Confirm you know the other device",
+    "Turn off debugging features such as wireless ADB when done"
+   ]
+  },
+  "c2_listen": {
+   "level": "review",
+   "label": "Waits on a backdoor-style port",
+   "what": "This port is a common default for remote-control tools, and other devices can reach it.",
+   "improve": [
+    "Check which program opened it",
+    "Close it if you did not set it up"
+   ]
+  },
+  "c2_port": {
+   "level": "suspicious",
+   "label": "Connects on a known backdoor port",
+   "what": "This remote port is a common default for remote-control tools and botnets.",
+   "improve": [
+    "Check what the program is",
+    "Look up the remote address",
+    "If unexpected, end the program and scan the computer"
+   ]
+  },
+  "download_exec": {
+   "level": "review",
+   "label": "Runs from your Downloads folder",
+   "what": "Software run straight from Downloads was never properly installed and is a common way in.",
+   "improve": [
+    "Confirm you trust where it came from",
+    "Install the official version instead",
+    "Delete the download if unsure"
+   ]
+  },
+  "exposed_port": {
+   "level": "review",
+   "label": "Port open to other devices",
+   "what": "The program accepts connections from the network, not just from this computer.",
+   "improve": [
+    "Check you expect this program to accept connections",
+    "Set it to listen on 127.0.0.1 only, or close it"
+   ]
+  },
+  "raw_ip": {
+   "level": "review",
+   "label": "Talks to a bare internet address",
+   "what": "The address has no name in DNS and does not belong to a large, well-known provider.",
+   "improve": [
+    "Look up the address owner",
+    "Check the program is one you expect to go online"
+   ]
+  },
+  "risky_port": {
+   "level": "review",
+   "label": "Remote-access or file port open",
+   "what": "This service lets others log in or read files, and other devices can reach it.",
+   "improve": [
+    "Turn the service off if you do not use it",
+    "Use a strong password and keep it updated",
+    "Never forward this port on the router"
+   ]
+  },
+  "temp_exec": {
+   "level": "suspicious",
+   "label": "Runs from a temporary folder",
+   "what": "Installed software does not normally run from a temporary folder; malware often does.",
+   "improve": [
+    "Note the program's location",
+    "Disconnect from the internet if you did not start it",
+    "Run a full antivirus scan"
+   ]
+  },
+  "upload": {
+   "level": "review",
+   "label": "Uploading heavily in the background",
+   "what": "A program that is not a browser, sync or call app is sending more than 500 KB/s.",
+   "improve": [
+    "Check whether a backup or update is running",
+    "End the program if you do not recognise it"
+   ]
+  }
+ },
+ "host_params": {
+  "c2_ports": [
+   1337,
+   4444,
+   5555,
+   6667,
+   31337
+  ],
+  "upload_kbs": 500,
+  "uploaders": [
+   "firefox",
+   "chrome",
+   "chromium",
+   "msedge",
+   "brave",
+   "opera",
+   "vivaldi",
+   "safari",
+   "webkit",
+   "com.apple.webkit",
+   "librewolf",
+   "zen",
+   "dropbox",
+   "onedrive",
+   "googledrive",
+   "drivefs",
+   "icloud",
+   "cloudd",
+   "bird",
+   "nsurlsessiond",
+   "syncthing",
+   "rclone",
+   "nextcloud",
+   "megasync",
+   "insync",
+   "backblaze",
+   "bzfilelist",
+   "zoom",
+   "teams",
+   "skype",
+   "slack",
+   "discord",
+   "webex",
+   "facetime",
+   "avconferenced",
+   "signal",
+   "telegram",
+   "whatsapp",
+   "obs",
+   "steam",
+   "ssh",
+   "scp",
+   "rsync",
+   "git"
+  ],
+  "expected_ports": [
+   67,
+   68,
+   123,
+   137,
+   138,
+   546,
+   547,
+   1900,
+   3702,
+   5353,
+   5355
+  ],
+  "risky_ports": [
+   21,
+   22,
+   23,
+   135,
+   139,
+   445,
+   1433,
+   3306,
+   3389,
+   5432,
+   5900,
+   5901,
+   6379,
+   9200,
+   11211,
+   27017
+  ],
+  "system_ports": [
+   135,
+   139,
+   445,
+   5040,
+   5357,
+   7680
+  ],
+  "system_names": [
+   "system",
+   "svchost",
+   "lsass",
+   "services",
+   "wininit",
+   "spoolsv"
+  ],
+  "trusted_asns": [
+   15169,
+   396982,
+   13335,
+   20940,
+   16625,
+   16509,
+   14618,
+   8075,
+   714,
+   6185,
+   54113,
+   32934,
+   36459
+  ]
  }
 }

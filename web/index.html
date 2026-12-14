@@ -77,6 +77,12 @@
   <ol id="i-fix"></ol>
 </dialog>
 
+<dialog id="host-inspector" class="drawer" aria-labelledby="hi-title">
+  <form method="dialog"><button class="close" aria-label="Close">&#215;</button></form>
+  <h3 id="hi-title"></h3>
+  <div id="hi-body"></div>
+</dialog>
+
 <dialog id="help" aria-labelledby="h-title">
   <form method="dialog"><button class="close" aria-label="Close">&#215;</button></form>
   <h3 id="h-title"></h3>
@@ -89,7 +95,7 @@
   <form id="pdf-form">
     <h3 id="p-title">Custom PDF</h3>
     <fieldset id="pdf-sections"><legend>Sections</legend></fieldset>
-    <label class="check"><input type="checkbox" id="redact"> Hide Public IP &amp; Wi-Fi Name</label>
+    <label class="check"><input type="checkbox" id="redact"> Hide Public IP, Wi-Fi Name &amp; Usernames</label>
     <label class="check"><input type="checkbox" id="family"> Family summary only (no technical tables)</label>
     <div class="actions">
       <button class="primary" type="submit">Download</button>

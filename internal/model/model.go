@@ -40,12 +40,13 @@ type Table struct {
 
 // Section is the result of one diagnostic module.
 type Section struct {
-	Key     string   `json:"key"`
-	Metrics []Metric `json:"metrics"`
-	Tables  []Table  `json:"tables,omitempty"`
-	Notes   []string `json:"notes,omitempty"`
-	Skipped []string `json:"skipped,omitempty"` // checks that could not run, and why
-	Status  string   `json:"status,omitempty"`
+	Key     string      `json:"key"`
+	Metrics []Metric    `json:"metrics"`
+	Tables  []Table     `json:"tables,omitempty"`
+	Notes   []string    `json:"notes,omitempty"`
+	Skipped []string    `json:"skipped,omitempty"` // checks that could not run, and why
+	Status  string      `json:"status,omitempty"`
+	Host    *HostReport `json:"host,omitempty"` // host_security only
 }
 
 // Add appends a numeric metric.
@@ -122,4 +123,53 @@ type DeviceSpeed struct {
 	LANUp   float64   `json:"lan_up"`
 	NetDown float64   `json:"net_down"`
 	NetUp   float64   `json:"net_up"`
+}
+
+// Verdicts of the host security rules.
+const (
+	Normal     = "normal"
+	Review     = "review"
+	Suspicious = "suspicious"
+)
+
+// HostSocket is a listening port or a connection of this computer.
+type HostSocket struct {
+	Proto       string   `json:"proto"`
+	LocalIP     string   `json:"local_ip"`
+	LocalPort   int      `json:"local_port"`
+	RemoteIP    string   `json:"remote_ip,omitempty"`
+	RemotePort  int      `json:"remote_port,omitempty"`
+	Listen      bool     `json:"listen,omitempty"`
+	Exposed     bool     `json:"exposed,omitempty"` // reachable from other devices
+	Name        string   `json:"name,omitempty"`    // DNS name of the remote address
+	NameUnknown bool     `json:"-"`                 // the name lookup got no answer
+	ASN         uint32   `json:"asn,omitempty"`
+	Owner       string   `json:"owner,omitempty"`
+	Level       string   `json:"level"`
+	Reasons     []string `json:"reasons,omitempty"` // codes in benchmarks.json
+}
+
+// HostProcess is one program with network sockets.
+type HostProcess struct {
+	PID     int          `json:"pid"` // 0 = hidden from this user
+	Name    string       `json:"name"`
+	Path    string       `json:"path,omitempty"`
+	User    string       `json:"user,omitempty"`
+	Self    bool         `json:"self,omitempty"` // NetPulse
+	DownKBs float64      `json:"down_kbs"`
+	UpKBs   float64      `json:"up_kbs"`
+	Level   string       `json:"level"`
+	Reasons []string     `json:"reasons,omitempty"`
+	Ports   []HostSocket `json:"ports"`
+	Conns   []HostSocket `json:"conns"`
+}
+
+// HostReport is the state of this computer's sockets at one moment.
+type HostReport struct {
+	Time      time.Time     `json:"time"`
+	Processes []HostProcess `json:"processes"`
+	Rates     bool          `json:"rates"` // speeds were measured
+	RateNote  string        `json:"rate_note,omitempty"`
+	Resolved  bool          `json:"resolved"` // reverse DNS could be asked
+	Notes     []string      `json:"notes,omitempty"`
 }

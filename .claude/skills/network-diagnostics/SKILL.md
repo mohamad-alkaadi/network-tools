@@ -74,3 +74,17 @@ Implement every module in `internal/probes/` with clean Go interfaces (`ProbeRes
   1. **Router Telemetry:** Poll TR-064 / UPnP IGD / SNMP per-host byte deltas every 2 seconds when supported by the router.
   2. **Mobile/Laptop Device Speed Link (`/speed`):** Any family member can scan the dashboard QR code on their phone/laptop to run a direct LAN + Internet upload/download test that reports that device's real speed onto the main dashboard table.
   3. **Opt-In Bandwidth Hog Finder:** Explicit toggle button to identify which local IP is saturating upload or download capacity.
+
+## Module 12: Laptop Host Security, Open Ports & Per-App Traffic Monitor
+- **Cross-Platform Process & Socket Mapper (`internal/platform/`):**
+  - **Linux:** Parse `ss -tulpn` / `ss -tupn` combined with `/proc/<pid>/exe` and `/proc/<pid>/io` / socket byte stats.
+  - **Windows 10/11:** Parse PowerShell `Get-NetTCPConnection` / `Get-NetUDPEndpoint` joined with `Get-Process` (`Name`, `Id`, `Path`) and process network I/O counters.
+  - **macOS:** Parse `lsof -i -n -P` for listening/established sockets and `nettop -P -L 1 -J bytes_in,bytes_out` for per-process download/upload throughput.
+- **Deterministic Spyware & Malware Heuristics (`internal/engine/`):**
+  - Flag processes listening on `0.0.0.0` or `::` (exposed to LAN/WAN) vs safe `127.0.0.1`/`::1`.
+  - Flag processes executing from temporary or user-download directories (`Downloads`, `/tmp`, `/var/tmp`, `AppData\Local\Temp`).
+  - Flag outbound connections to raw public IPs with no matching DNS query, connections on known C2/backdoor ports (`4444`, `1337`, `5555`, `6667`, `31337`), and sustained background upload traffic (`> 500 KB/s`) from non-browser/non-sync processes.
+  - Map every remote IP to its organization via `data/asn.bin` so users see who owns the server their laptop is talking to (e.g., *Microsoft*, *Apple*, *Cloudflare*, or an unknown hosting provider).
+- **Interactive Search & PDF Export (`web/` & `internal/report/pdf.go`):**
+  - Render a sortable **Laptop Apps & Open Ports** table in the UI with live search/filter input, per-app Download/Upload speeds, one-click Copy buttons, and safe external lookup links (`Search Process`, `Check IP`, `Lookup Port`).
+  - Add `host_security` as a selectable section in `GET /api/report/pdf` (with IP/username redaction support when `redact=true`).

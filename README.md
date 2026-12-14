@@ -30,6 +30,20 @@ On Linux the `ping` tool must be installed. `nmcli` and `iw` add Wi-Fi detail.
 
 NetPulse runs as a normal user. It pings with the system `ping` tool and opens no raw sockets. One check can need root or Administrator rights: looking for duplicate DHCP servers, which must use the DHCP client port. If that port cannot be opened, the dashboard and PDF list the check as not run.
 
+## My Laptop Security & App Traffic
+
+Lists the programs on the computer running NetPulse that are using the network: listening ports, connections, who owns the remote address, and live speeds. Fixed rules mark each one **Normal**, **Review** or **Suspicious**; the rules' lists (backdoor ports, known browsers and sync programs) are in `data/benchmarks.json`. A flag is a reason to look, not proof of infection, and a program can give itself any name. Command lines are never collected.
+
+| System | Tools used | Per-app speeds | Without administrator rights |
+|---|---|---|---|
+| Linux | `ss`, `/proc` | TCP only | Other users' and system ports have no program name |
+| Windows 10/11 | PowerShell, else `netstat` | TCP only, **Administrator only** | No speeds; some program locations missing |
+| macOS | `lsof`, `netstat`, `nettop` | All traffic `nettop` counts | Other users' ports have no program name |
+
+The Windows and macOS collectors are tested against sample tool output, not yet on real machines.
+
+Full reports and paired devices include this list. Use **PDF without usernames** (or `redact=true`) to mask account names in file paths.
+
 ## Two-laptop wall test
 
 1. On the laptop at the far wall port, run NetPulse and press **Listen as Wall Receiver**. It shows a 4-digit PIN.

@@ -1,6 +1,7 @@
 import { $, el, post, roomTest } from '/common.js';
+import { hostView } from '/host.js';
 
-const SECTIONS = ['speed', 'multihop', 'wan', 'wifi', 'cable', 'devices', 'printers', 'call_dns', 'transit_interception', 'security', 'watchdog'];
+const SECTIONS = ['speed', 'multihop', 'wan', 'wifi', 'cable', 'devices', 'printers', 'call_dns', 'transit_interception', 'security', 'host_security', 'watchdog'];
 const WORDS = { good: 'GOOD', fair: 'FAIR', bad: 'BAD', info: 'INFO' };
 const VERDICTS = { HEALTHY: ['Healthy', 'good'], 'NEEDS ATTENTION': ['Needs Attention', 'fair'], 'PROBLEM FOUND': ['Problem Found', 'bad'] };
 const MEDIUMS = { fiber: 'Fiber', coax: 'Coax Cable', dsl: 'DSL/Landline', wireless: '5G / Satellite' };
@@ -112,6 +113,7 @@ const extras = {
       el('tbody', {}, state.speeds.map((d) => el('tr', {}, [d.name || '-', d.ip, ...[d.lan_down, d.lan_up, d.net_down, d.net_up]
         .map((v) => (v ? `${v.toFixed(0)} Mbps` : '-'))].map((c) => el('td', {}, c))))))) : null,
   ],
+  host_security: (sec) => hostView(sec, bench.host_rules),
   watchdog: () => [
     el('div', { class: 'actions' }, action(state.watchdog ? 'Stop watchdog' : 'Start watchdog', async () => {
       await post('/api/watchdog', { on: !state.watchdog });
@@ -126,23 +128,24 @@ const extras = {
 function card(key) {
   const sec = state.scan?.sections.find((s) => s.key === key);
   const f = bench.features[key];
-  return el('section', { class: 'card', id: `card-${key}` },
+  const host = key === 'host_security'; // it has its own searchable list
+  return el('section', { class: host ? 'card wide' : 'card', id: `card-${key}` },
     el('div', { class: 'card-head' },
       el('span', { class: `dot ${sec?.status || 'info'}`, title: WORDS[sec?.status] || 'Not run' }),
       el('h3', {}, f.title),
       el('button', { class: 'icon', 'aria-label': 'Explain this feature', onclick: () => help(key) }, '?'),
       el('a', { class: 'icon', 'aria-label': `Download ${f.title} PDF`, href: `/api/report/pdf?sections=${key}`, download: true }, 'PDF')),
     sec ? el('div', { class: 'metrics' }, sec.metrics.map((m) => metricButton(m))) : el('p', { class: 'muted' }, 'Not checked yet.'),
-    (sec?.notes || []).map((n) => el('p', {}, n)),
+    (sec?.notes || []).map((n) => el('p', { class: host ? 'muted small' : false }, n)),
     (sec?.skipped || []).map((n) => el('p', { class: 'muted small' }, `Not checked: ${n}`)),
-    extras[key]?.(),
-    (sec?.tables || []).filter((t) => t.rows?.length).map((t) => table(t, `${key}/${t.title}`)),
+    extras[key]?.(sec),
+    (host ? [] : sec?.tables || []).filter((t) => t.rows?.length).map((t) => table(t, `${key}/${t.title}`)),
     el('button', { class: 'quiet small', disabled: running, onclick: () => run([key]) }, 'Check again'));
 }
 
 function render() {
   // Keep what was typed, and the cursor, across rebuilds.
-  const typed = ['room-name', 'peer-pin'].map((id) => [id, $(id)?.value, document.activeElement?.id === id]);
+  const typed = ['room-name', 'peer-pin', 'host-search'].map((id) => [id, $(id)?.value, document.activeElement?.id === id]);
   const scan = state.scan;
   const [word, cls] = VERDICTS[scan?.verdict] || ['Not checked yet', 'info'];
   $('verdict').textContent = word;

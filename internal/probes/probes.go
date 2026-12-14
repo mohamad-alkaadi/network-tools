@@ -63,7 +63,7 @@ type run struct {
 var modules = map[string]func(context.Context, *run) model.Section{
 	"speed": speedProbe, "multihop": multihopProbe, "wan": wanProbe, "wifi": wifiProbe, "cable": cableProbe,
 	"devices": devicesProbe, "printers": printersProbe, "call_dns": callDNSProbe,
-	"transit_interception": transitProbe, "security": securityProbe, "watchdog": watchdogProbe,
+	"transit_interception": transitProbe, "security": securityProbe, "host_security": hostProbe, "watchdog": watchdogProbe,
 }
 
 // Run executes the named modules in order and returns an ungraded scan.

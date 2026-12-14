@@ -36,7 +36,7 @@ func build(t *testing.T, s *model.Scan, o Options) string {
 }
 
 func TestParseSections(t *testing.T) {
-	if s, err := ParseSections(""); err != nil || len(s) != 11 {
+	if s, err := ParseSections(""); err != nil || len(s) != 12 {
 		t.Fatal(s, err)
 	}
 	if s, err := ParseSections("wifi,cable"); err != nil || strings.Join(s, ",") != "wifi,cable" {
@@ -112,5 +112,40 @@ func TestRedactionMasksAddressesFromOlderTables(t *testing.T) {
 	out := build(t, s, Options{Redact: true})
 	if strings.Contains(out, "198.51.77.99") || !strings.Contains(out, "10.0.0.2") {
 		t.Fatal("public address leaked, or private address masked")
+	}
+}
+
+func TestHostSecuritySectionAndUsernameRedaction(t *testing.T) {
+	s := sample()
+	s.Sections = append(s.Sections, model.Section{Key: "host_security",
+		Host:    &model.HostReport{Processes: []model.HostProcess{{Name: "a", Path: "/home/alice/x", User: "alice"}}},
+		Metrics: []model.Metric{{ID: "host.suspicious", Value: 1, Display: "1 (evil)"}},
+		Tables: []model.Table{{Title: "Programs using the network", Columns: []string{"Program", "Verdict", "Location", "User"}, Rows: [][]string{
+			{"evil", "Suspicious", "/home/alice/bin/evil", "alice"},
+			{"mac", "Normal", "/Users/bob/Apps/mac", "bob"},
+			{"win", "Review", `C:\Users\Jo Smith\AppData\x.exe`, `PC\Jo Smith`},
+			{"usb", "Normal", "/run/media/carol/stick/usb", "root"},
+		}}}})
+	engine.Evaluate(s)
+	plain := build(t, s, Options{Sections: []string{"host_security"}})
+	for _, want := range []string{"Focused Section", "alice", "Jo Smith", "PROBLEM FOUND"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("report lacks %q", want)
+		}
+	}
+	red := build(t, s, Options{Sections: []string{"host_security"}, Redact: true})
+	for _, secret := range []string{"alice", "bob", "Jo Smith", "carol"} {
+		if strings.Contains(red, secret) {
+			t.Errorf("redacted report contains %q", secret)
+		}
+	}
+	for _, want := range []string{"/home/user/bin/evil", "/Users/user/Apps", "root"} {
+		if !strings.Contains(red, want) {
+			t.Errorf("redacted report lacks %q", want)
+		}
+	}
+	c, _ := redact(s)
+	if c.Section("host_security").Host != nil || s.Section("host_security").Host == nil {
+		t.Error("raw process data must be dropped from the copy only")
 	}
 }

@@ -19,7 +19,7 @@ const (
 )
 
 // Version identifies the rule set in reports.
-const Version = "1.0"
+const Version = "1.1"
 
 var rank = map[string]int{bench.Info: 0, bench.Good: 1, bench.Fair: 2, bench.Bad: 3}
 

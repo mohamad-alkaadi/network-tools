@@ -120,4 +120,22 @@ legend { color: var(--muted); font-size: 0.85rem; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 
+.card.wide { grid-column: 1 / -1; }
+.card.wide .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); column-gap: var(--gap); }
+.apps td { vertical-align: middle; }
+.apps .num { font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 44px; padding: 4px 10px; font-size: 0.8rem; max-width: 220px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.fair { border-color: var(--fair); background: var(--fair-bg); }
+.chip.bad { border-color: var(--bad); background: var(--bad-bg); }
+.link { border: 0; background: transparent; padding: 0; min-width: 44px; text-align: left; justify-content: flex-start; color: var(--accent); }
+.sort { color: var(--ink); font-weight: 700; }
+.sort.on { text-decoration: underline; }
+.facts { margin: 12px 0; }
+.fact dt { font-size: 0.8rem; color: var(--muted); }
+.fact dd { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.fact dd span { margin-right: auto; overflow-wrap: anywhere; min-width: 0; }
+.copy { font-size: 0.8rem; flex: none; }
+.offscreen { position: fixed; opacity: 0; }
+
 .pin { font-size: 1.6rem; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; }

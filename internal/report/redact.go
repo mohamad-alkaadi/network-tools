@@ -16,10 +16,12 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 var (
 	reMAC = regexp.MustCompile(`\b([0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2})([:-][0-9A-Fa-f]{2}){3}\b`)
 	reV6  = regexp.MustCompile(`[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{0,4}){2,7}`)
+	// The folder after home, Users or media is the account name.
+	reHome = regexp.MustCompile(`(?i)([/\\](?:home|users|media)[/\\])[^/\\]+`)
 )
 
-// redact returns a copy of s with the public address, Wi-Fi names and the
-// device-specific half of every MAC address masked.
+// redact returns a copy of s with the public address, Wi-Fi names, account names
+// and the device-specific half of every MAC address masked.
 func redact(s *model.Scan) (*model.Scan, error) {
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -66,6 +68,7 @@ func redact(s *model.Scan) (*model.Scan, error) {
 			v = strings.ReplaceAll(v, ip, mask)
 		}
 		v = reMAC.ReplaceAllString(v, "$1:xx:xx:xx")
+		v = reHome.ReplaceAllString(v, "${1}user")
 		if own.IsValid() {
 			v = reV6.ReplaceAllStringFunc(v, func(m string) string {
 				if a, err := netip.ParseAddr(m); err == nil && own.Contains(a) {
@@ -88,9 +91,14 @@ func redact(s *model.Scan) (*model.Scan, error) {
 		for j := range sec.Skipped {
 			sec.Skipped[j] = scrub(sec.Skipped[j])
 		}
+		sec.Host = nil // the tables below carry the same facts, masked
 		for _, t := range sec.Tables {
+			account := slices.Index(t.Columns, "User")
 			for _, row := range t.Rows {
 				for k := range row {
+					if k == account && !slices.Contains([]string{"", "-", "root", "SYSTEM"}, row[k]) {
+						row[k] = "user"
+					}
 					row[k] = scrub(row[k])
 				}
 			}
