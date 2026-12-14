@@ -17,7 +17,7 @@ import (
 )
 
 // Version is the application version printed in the footer.
-var Version = "1.0.0"
+var Version = "1.1.0"
 
 // Options selects what goes into a report.
 type Options struct {
@@ -318,6 +318,9 @@ func Build(w io.Writer, s *model.Scan, o Options) error {
 			continue
 		}
 		d.heading(dict.Features[key].Title)
+		if sec.Timeline != nil {
+			d.timeline(sec.Timeline)
+		}
 		var rows [][]string
 		for _, m := range sec.Metrics {
 			status := strings.ToUpper(m.Status)

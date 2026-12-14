@@ -174,3 +174,47 @@ func TestSpeedEndpointsAndHeaders(t *testing.T) {
 		t.Errorf("headers %v", h)
 	}
 }
+
+func TestWatchdogDataWithoutAScan(t *testing.T) {
+	s := newServer(t)
+	if w := do(s, req{url: "/api/report/pdf?sections=watchdog"}); w.Code != 404 {
+		t.Fatalf("empty = %d", w.Code)
+	}
+	now := time.Now()
+	id, _ := s.store.StartWatch(now.Add(-time.Hour))
+	s.store.Beat(id, now)
+	if w := do(s, req{url: "/api/report/pdf?sections=watchdog"}); w.Code != 200 || !strings.HasPrefix(w.Body.String(), "%PDF-") {
+		t.Fatalf("pdf = %d", w.Code)
+	}
+	if w := do(s, req{url: "/api/state"}); !strings.Contains(w.Body.String(), `"timeline":{`) || !strings.Contains(w.Body.String(), `"watched":[{`) {
+		t.Fatalf("state = %s", w.Body)
+	}
+}
+
+func TestUpdateDatabases(t *testing.T) {
+	s := newServer(t)
+	done := make(chan string, 1)
+	s.updateDB = func(context.Context) error { done <- "run"; return nil }
+	url := "http://192.168.1.50:8080/api/update-db"
+	paired := map[string]string{"X-NetPulse": "1", "Cookie": "netpulse=secret-token"}
+	if w := do(s, req{method: "POST", url: url, remote: "192.168.1.77:4000", header: paired, body: "{}"}); w.Code != 403 {
+		t.Fatalf("phone = %d", w.Code)
+	}
+	if w := do(s, req{method: "POST", url: "/api/update-db", body: "{}"}); w.Code != 403 {
+		t.Fatalf("no header = %d", w.Code)
+	}
+	if w := do(s, req{url: "/api/update-db"}); w.Code != 405 {
+		t.Fatalf("get = %d", w.Code)
+	}
+	if w := do(s, req{method: "POST", url: "/api/update-db", header: post, body: "{}"}); w.Code != 202 {
+		t.Fatalf("host = %d %s", w.Code, w.Body)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("not run")
+	}
+	if w := do(s, req{url: "/api/state"}); !strings.Contains(w.Body.String(), `"databases":[{`) {
+		t.Fatal("state has no database dates")
+	}
+}

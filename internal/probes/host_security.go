@@ -14,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"netpulse/data"
 	"netpulse/internal/bench"
 	"netpulse/internal/engine"
 	"netpulse/internal/lookup"
 	"netpulse/internal/model"
 	"netpulse/internal/platform"
+	"netpulse/internal/tables"
 )
 
 // Limits that keep a busy machine from growing the report without bound.
@@ -39,7 +39,7 @@ func CollectHost(ctx context.Context, online bool) (*model.HostReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildHost(ctx, sample, lookup.NewASN(data.ASN), online), nil
+	return buildHost(ctx, sample, tables.ASN(), online), nil
 }
 
 // Reverse DNS answers, kept between live refreshes. "" = the address has none.

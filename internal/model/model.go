@@ -47,6 +47,8 @@ type Section struct {
 	Skipped []string    `json:"skipped,omitempty"` // checks that could not run, and why
 	Status  string      `json:"status,omitempty"`
 	Host    *HostReport `json:"host,omitempty"` // host_security only
+	// Timeline is the watchdog history, watchdog only.
+	Timeline *Timeline `json:"timeline,omitempty"`
 }
 
 // Add appends a numeric metric.
@@ -112,6 +114,31 @@ type Outage struct {
 	End    time.Time `json:"end"` // zero while ongoing
 	Hop    string    `json:"hop"`
 	Target string    `json:"target"`
+}
+
+// Span is a period the watchdog was running.
+type Span struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+}
+
+// Spike is a run of consecutive watchdog samples with very high latency.
+type Spike struct {
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Hop     string    `json:"hop"`
+	PeakMS  float64   `json:"peak_ms"`
+	Samples int       `json:"samples"`
+}
+
+// Timeline is the monitored history of one 24-hour window. Time outside every
+// span was not monitored and says nothing about stability.
+type Timeline struct {
+	From    time.Time `json:"from"`
+	To      time.Time `json:"to"`
+	Watched []Span    `json:"watched"`
+	Outages []Outage  `json:"outages"` // newest first
+	Spikes  []Spike   `json:"spikes"`  // newest first
 }
 
 // DeviceSpeed is a result from the /speed page.

@@ -139,3 +139,12 @@ legend { color: var(--muted); font-size: 0.85rem; }
 .offscreen { position: fixed; opacity: 0; }
 
 .pin { font-size: 1.6rem; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; }
+
+.timeline { display: block; width: 100%; height: 36px; border-radius: 6px; margin-top: 8px; }
+.timeline rect { cursor: pointer; }
+.tl-none { fill: var(--line); }
+.tl-ok { fill: var(--good); }
+.tl-spike { fill: var(--fair); }
+.tl-out { fill: var(--bad); }
+.ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.timeline-wrap ul { padding-left: 20px; margin: 8px 0; }

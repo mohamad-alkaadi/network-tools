@@ -149,3 +149,24 @@ func TestHostSecuritySectionAndUsernameRedaction(t *testing.T) {
 		t.Error("raw process data must be dropped from the copy only")
 	}
 }
+
+func TestWatchdogTimeline(t *testing.T) {
+	s := sample()
+	at := s.Time
+	tl := &model.Timeline{From: at.Add(-24 * time.Hour), To: at, Watched: []model.Span{{Start: at.Add(-5 * time.Hour), End: at}},
+		Outages: []model.Outage{{Start: at.Add(-time.Hour), End: at.Add(-59 * time.Minute), Hop: "router", Target: "198.51.77.23"}},
+		Spikes:  []model.Spike{{Start: at.Add(-2 * time.Hour), End: at.Add(-2 * time.Hour), Hop: "internet", PeakMS: 500, Samples: 1}}}
+	s.Sections = append(s.Sections, model.Section{Key: "watchdog", Timeline: tl})
+	pdf := build(t, s, Options{Sections: []string{"watchdog"}, Redact: true})
+	if !strings.Contains(pdf, "24-hour stability") || !strings.Contains(pdf, "not monitored") {
+		t.Fatal("timeline missing")
+	}
+	s.Sections[len(s.Sections)-1].Timeline = nil
+	if strings.Contains(build(t, s, Options{Sections: []string{"watchdog"}}), "24-hour stability") {
+		t.Fatal("drawn without data")
+	}
+	c, err := redact(&model.Scan{Env: model.Env{PublicIP: "198.51.77.23"}, Sections: []model.Section{{Key: "watchdog", Timeline: tl}}})
+	if err != nil || c.Sections[0].Timeline.Outages[0].Target == "198.51.77.23" {
+		t.Fatalf("target not masked: %v", err)
+	}
+}

@@ -92,6 +92,11 @@ func redact(s *model.Scan) (*model.Scan, error) {
 			sec.Skipped[j] = scrub(sec.Skipped[j])
 		}
 		sec.Host = nil // the tables below carry the same facts, masked
+		if sec.Timeline != nil {
+			for j := range sec.Timeline.Outages {
+				sec.Timeline.Outages[j].Target = scrub(sec.Timeline.Outages[j].Target)
+			}
+		}
 		for _, t := range sec.Tables {
 			account := slices.Index(t.Columns, "User")
 			for _, row := range t.Rows {

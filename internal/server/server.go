@@ -18,6 +18,7 @@ import (
 	"netpulse/internal/model"
 	"netpulse/internal/probes"
 	"netpulse/internal/store"
+	"netpulse/internal/tables"
 	"netpulse/web"
 )
 
@@ -26,6 +27,7 @@ type Config struct {
 	Port    int
 	Token   string // pairing secret for devices other than this computer
 	LANScan bool
+	DataDir string // where downloaded lookup tables go
 }
 
 // Server owns the running state.
@@ -46,9 +48,11 @@ type Server struct {
 	locked   bool // the last listening session ended on wrong PINs
 	watchOff context.CancelFunc
 	watchRun sync.WaitGroup
-	watched  bool
 
 	requests *limiter // unpaired devices only
+
+	updating atomic.Bool
+	updateDB func(context.Context) error
 
 	collectHost func(context.Context, bool) (*model.HostReport, error)
 	hostMu      sync.Mutex // one look at the sockets at a time
@@ -57,7 +61,8 @@ type Server struct {
 
 // New creates a server. Background work stops when ctx is cancelled.
 func New(ctx context.Context, st *store.Store, cfg Config) *Server {
-	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, collectHost: probes.CollectHost, requests: newLimiter(unpairedRate, unpairedBurst)}
+	update := func(ctx context.Context) error { return tables.Update(ctx, tables.Options{Dir: cfg.DataDir}) }
+	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, collectHost: probes.CollectHost, updateDB: update, requests: newLimiter(unpairedRate, unpairedBurst)}
 }
 
 func localIPs() []string {
@@ -186,11 +191,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/lan/test", s.lanTest)
 	mux.HandleFunc("POST /api/hog", s.hog)
 	mux.HandleFunc("POST /api/settings", s.settings)
+	mux.HandleFunc("POST /api/update-db", s.updateDatabases)
 	mux.HandleFunc("GET /api/speed/down", s.speedDown)
 	mux.HandleFunc("POST /api/speed/up", s.speedUp)
 	mux.HandleFunc("POST /api/speed/result", s.speedResult)
 	// "GET /" would otherwise swallow GETs on action paths with a 404.
-	for _, p := range []string{"scan", "baseline", "room-test", "watchdog", "lan/listen", "lan/test", "hog", "settings"} {
+	for _, p := range []string{"scan", "baseline", "room-test", "watchdog", "lan/listen", "lan/test", "hog", "settings", "update-db"} {
 		mux.HandleFunc("GET /api/"+p, func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		})

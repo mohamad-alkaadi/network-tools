@@ -83,7 +83,10 @@ func WiFi(ctx context.Context, _ string) (WiFiInfo, error) {
 		return WiFiInfo{}, err
 	}
 	networks, _ := run(ctx, 15*time.Second, "netsh", "wlan", "show", "networks", "mode=bssid")
-	return parseNetsh(iface, networks), nil
+	w := parseNetsh(iface, networks)
+	// netsh says nothing about WPS; the WLAN API gives the raw beacons.
+	applyBSSSecurity(&w, bssList())
+	return w, nil
 }
 
 func pingCommand(host netip.Addr, o PingOptions) (string, []string) {

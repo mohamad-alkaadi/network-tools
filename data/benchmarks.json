@@ -1,5 +1,5 @@
 {
- "version": "1.1",
+ "version": "1.2",
  "metrics": {
   "cable.link_speed": {
    "section": "cable",
@@ -1367,6 +1367,30 @@
     "Send the log to your provider if the failures are beyond your router"
    ]
   },
+  "watchdog.spikes": {
+   "section": "watchdog",
+   "label": "Latency spikes in 24 hours",
+   "direction": "lower",
+   "weight": 1,
+   "thresholds": {
+    "default": {
+     "good": [
+      3
+     ],
+     "fair": [
+      20
+     ]
+    }
+   },
+   "what": "Periods when replies suddenly took far longer than normal.",
+   "why": "Spikes freeze calls and games even though nothing disconnects.",
+   "fix_title": "Smooth out latency spikes",
+   "improve": [
+    "Note the times in the timeline and what was running then (backups, updates, uploads)",
+    "If the router spikes too, move closer or use a cable",
+    "If only the internet spikes, send the report to your provider"
+   ]
+  },
   "wifi.channel": {
    "section": "wifi",
    "label": "Wi-Fi channel choice",
@@ -1417,15 +1441,18 @@
     "wpa2"
    ],
    "fair_values": [
-    "wpa"
+    "wpa",
+    "wpa-mixed"
    ],
    "normal": "WPA2 (AES) or WPA3",
    "what": "The encryption protecting your Wi-Fi.",
-   "why": "Open, WEP and TKIP networks can be read or broken into, and TKIP also caps speed.",
+   "why": "Open and WEP networks can be read or broken into within minutes. WPA1 and TKIP are outdated, weaker and cap speed.",
    "fix_title": "Secure the Wi-Fi network",
    "improve": [
-    "Set security to WPA2-AES or WPA3 in the router",
-    "Use a long passphrase"
+    "Open the router's settings page: type the Gateway address from this report into a browser and sign in (the password is often on the router's label)",
+    "Under Wireless or Wi-Fi security choose WPA2-Personal (AES) or WPA3, not WEP, WPA, TKIP or a mixed WPA/WPA2 mode",
+    "Set a long new passphrase, save, then reconnect each device",
+    "If a very old device can no longer connect, replace it rather than weakening the router"
    ]
   },
   "wifi.link_rate": {
@@ -1500,6 +1527,27 @@
    "improve": [
     "Set channel width to 80 MHz in the router settings"
    ]
+  },
+  "wifi.wps": {
+   "section": "wifi",
+   "label": "WPS (Wi-Fi Protected Setup)",
+   "direction": "enum",
+   "weight": 3,
+   "good_values": [
+    "off"
+   ],
+   "fair_values": [
+    "on"
+   ],
+   "normal": "Off",
+   "what": "A shortcut that lets devices join with a button or an 8-digit PIN instead of the password.",
+   "why": "The WPS PIN can be guessed, which gives away your Wi-Fi password however strong it is.",
+   "fix_title": "Turn off WPS",
+   "improve": [
+    "Open the router's settings page: type the Gateway address from this report into a browser and sign in",
+    "Find WPS, usually under Wireless or Wi-Fi settings, switch it off and save",
+    "Connect new devices with the Wi-Fi password instead"
+   ]
   }
  },
  "features": {
@@ -1565,13 +1613,13 @@
   },
   "watchdog": {
    "title": "24-hour watchdog",
-   "what": "Pings each checkpoint every 30 seconds and logs outages.",
+   "what": "Pings each checkpoint every 30 seconds and logs outages and latency spikes.",
    "why": "Intermittent faults rarely happen while you are testing.",
    "improve": "Leave it running overnight, then export the report."
   },
   "wifi": {
    "title": "Wi-Fi \u0026 room test",
-   "what": "Signal, channel, width and security, plus a room-by-room walk-through.",
+   "what": "Signal, channel, width, encryption and WPS, plus a room-by-room walk-through.",
    "why": "Most home complaints are weak or crowded Wi-Fi.",
    "improve": "Centre the router, pick a clear channel, use WPA2/WPA3 and add wired access points."
   }
@@ -1805,5 +1853,10 @@
    " github, inc",
    " facebook"
   ]
+ },
+ "spike_ms": {
+  "internet": 250,
+  "provider": 150,
+  "router": 100
  }
 }

@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"netpulse/data"
 	"netpulse/internal/lookup"
 	"netpulse/internal/model"
 	"netpulse/internal/platform"
+	"netpulse/internal/tables"
 )
 
 // maxConcurrency bounds every network scanner.
@@ -30,8 +30,7 @@ type Options struct {
 	LANScan  bool   // sweep and port-check other devices on the subnet
 	Medium   string // user override of the WAN medium
 	Previous *model.Scan
-	Outages  []model.Outage
-	Watched  bool // the watchdog has been running, so "no outages" means something
+	Timeline *model.Timeline // watchdog history, nil if unreadable
 	Speeds   []model.DeviceSpeed
 	Peer     *PeerResult
 	Progress func(section string, done, total int)
@@ -69,7 +68,7 @@ var modules = map[string]func(context.Context, *run) model.Section{
 // Run executes the named modules in order and returns an ungraded scan.
 func Run(ctx context.Context, keys []string, o Options) *model.Scan {
 	start := time.Now()
-	r := &run{Options: o, oui: lookup.NewOUI(data.OUI), asn: lookup.NewASN(data.ASN)}
+	r := &run{Options: o, oui: tables.OUI(), asn: tables.ASN()}
 	if r.Progress == nil {
 		r.Progress = func(string, int, int) {}
 	}

@@ -29,7 +29,7 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 		s.Skip("Wi-Fi information is not available (no wireless adapter, missing tool or missing permission).")
 		return
 	}
-	t := model.Table{Title: "Nearby access points", Columns: []string{"SSID", "BSSID", "Band", "Channel", "Width", "Signal", "Security"}}
+	t := model.Table{Title: "Nearby access points", Columns: []string{"SSID", "BSSID", "Band", "Channel", "Width", "Signal", "Security", "WPS"}}
 	for _, n := range w.Nearby {
 		if n.SSID != "" {
 			r.env.SSIDs = appendUnique(r.env.SSIDs, n.SSID)
@@ -41,7 +41,7 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 		if n.Signal != 0 {
 			signal = fmt.Sprintf("%.0f dBm", n.Signal)
 		}
-		t.Rows = append(t.Rows, []string{n.SSID, n.BSSID, n.Band, fmt.Sprint(n.Channel), width, signal, strings.ToUpper(n.Security)})
+		t.Rows = append(t.Rows, []string{n.SSID, n.BSSID, n.Band, fmt.Sprint(n.Channel), width, signal, strings.ToUpper(n.Security), wpsCell(n.WPS)})
 	}
 	if c := w.Current; c != nil && r.wifi {
 		if c.SSID != "" {
@@ -72,9 +72,7 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 		if c.Rate > 0 {
 			s.Add("wifi.link_rate", c.Rate, fmt.Sprintf("%.0f Mbps", c.Rate))
 		}
-		if c.Security != "" {
-			s.AddToken("wifi.encryption", c.Security, strings.ToUpper(c.Security))
-		}
+		securityAudit(&s, w)
 		if c.Signal < -67 && c.Signal != 0 {
 			for _, o := range w.Nearby {
 				if o.SSID == c.SSID && o.BSSID != c.BSSID && o.Signal > c.Signal+10 {
@@ -90,6 +88,45 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 		s.Tables = append(s.Tables, t)
 	}
 	return
+}
+
+var securityNames = map[string]string{
+	"open": "Open (no password)", "wep": "WEP (broken)", "wpa": "WPA1 or TKIP (outdated)",
+	"wpa-mixed": "WPA/WPA2 mixed (WPA1 still accepted)", "wpa2": "WPA2", "wpa3": "WPA3",
+}
+
+func wpsCell(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return strings.ToUpper(v)
+}
+
+// securityAudit grades the protection of the network this computer uses.
+// Neighbours' networks are listed but never graded.
+func securityAudit(s *model.Section, w platform.WiFiInfo) {
+	c := w.Current
+	if c == nil {
+		return
+	}
+	if c.Security != "" {
+		s.AddToken("wifi.encryption", c.Security, securityNames[c.Security])
+	}
+	// One router may offer WPS on only one of its radios.
+	state := c.WPS
+	for _, n := range w.Nearby {
+		if c.SSID != "" && n.SSID == c.SSID && n.WPS == "on" {
+			state = "on"
+		}
+	}
+	switch state {
+	case "on":
+		s.AddToken("wifi.wps", "on", "Enabled")
+	case "off":
+		s.AddToken("wifi.wps", "off", "Not advertised")
+	default:
+		s.Skip("WPS (Wi-Fi Protected Setup) could not be read on this computer. Check that it is off in your router's wireless settings.")
+	}
 }
 
 func appendUnique(s []string, v string) []string {

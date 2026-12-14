@@ -97,6 +97,10 @@ func WiFi(ctx context.Context, iface string) (WiFiInfo, error) {
 			parseIwLink(link, w.Current)
 			err = nil
 		}
+		// The cached scan needs no root, and nmcli has just refreshed it.
+		if scan, e := run(ctx, 10*time.Second, "iw", "dev", iface, "scan", "dump"); e == nil {
+			applyBSSSecurity(&w, parseIwScan(scan))
+		}
 	}
 	return w, err
 }

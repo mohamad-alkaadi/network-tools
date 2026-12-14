@@ -82,6 +82,8 @@ type Dictionary struct {
 
 	HostRules  map[string]HostRule `json:"host_rules"`
 	HostParams HostParams          `json:"host_params"`
+	// SpikeMS is the round trip per watchdog hop that counts as a latency spike.
+	SpikeMS map[string]float64 `json:"spike_ms"`
 }
 
 // Load parses the embedded dictionary once.

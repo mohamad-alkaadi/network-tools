@@ -18,7 +18,7 @@ import (
 var errBusy = errors.New("a scan is already running")
 
 type event struct {
-	Type    string `json:"type"` // progress, done, error, refresh
+	Type    string `json:"type"` // progress, done, error, refresh, db
 	Section string `json:"section,omitempty"`
 	Done    int    `json:"done,omitempty"`
 	Total   int    `json:"total,omitempty"`
@@ -45,7 +45,7 @@ func (s *Server) scan(ctx context.Context, keys []string) (*model.Scan, error) {
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	outages, err := s.store.Outages(time.Now().Add(-24 * time.Hour))
+	timeline, err := s.store.Timeline(time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func (s *Server) scan(ctx context.Context, keys []string) (*model.Scan, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	o := probes.Options{LANScan: s.cfg.LANScan, Medium: s.medium, Previous: previous, Outages: outages, Speeds: speeds, Peer: s.peer, Watched: s.watched,
+	o := probes.Options{LANScan: s.cfg.LANScan, Medium: s.medium, Previous: previous, Timeline: &timeline, Speeds: speeds, Peer: s.peer,
 		Progress: func(k string, done, total int) {
 			s.events.send(event{Type: "progress", Section: k, Done: done, Total: total})
 		}}
@@ -99,10 +99,14 @@ func merge(sc, old *model.Scan) {
 	}
 }
 
+func hasHistory(t model.Timeline) bool {
+	return len(t.Watched) > 0 || len(t.Outages) > 0 || len(t.Spikes) > 0
+}
+
 // decorate adds the live logs (outages, rooms, device speeds) to a scan and
 // grades it again, for display and export.
 func (s *Server) decorate(sc *model.Scan) error {
-	outages, err := s.store.Outages(time.Now().Add(-24 * time.Hour))
+	timeline, err := s.store.Timeline(time.Now())
 	if err != nil {
 		return err
 	}
@@ -110,11 +114,13 @@ func (s *Server) decorate(sc *model.Scan) error {
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	watched := s.watched
-	s.mu.Unlock()
-	if w := sc.Section("watchdog"); w != nil && (watched || len(outages) > 0) {
-		*w = probes.WatchdogSection(outages, watched)
+	if hasHistory(timeline) {
+		w := probes.WatchdogSection(&timeline)
+		if old := sc.Section("watchdog"); old != nil {
+			*old = w
+		} else {
+			sc.Sections = append(sc.Sections, w) // watchdog is last in order
+		}
 	}
 	if w := sc.Section("wifi"); w != nil && len(rooms) > 0 {
 		t := model.Table{Title: "Room-by-room walk-through", Columns: []string{"Room", "Signal", "Link Mbps", "Ping ms", "Loss", "Down Mbps", "Measured by", "Time"}}

@@ -77,6 +77,9 @@ func parseNmcli(out, device string) WiFiInfo {
 			n.Security = "wpa3"
 		case strings.Contains(sec, "WPA2") && strings.Contains(f[9], "pair_ccmp"):
 			n.Security = "wpa2"
+			if strings.Contains(sec, "WPA1") {
+				n.Security = "wpa-mixed"
+			}
 		case strings.Contains(sec, "WPA"):
 			n.Security = "wpa" // WPA1 or TKIP only
 		case strings.Contains(sec, "WEP"):
@@ -94,6 +97,11 @@ func parseNmcli(out, device string) WiFiInfo {
 // parseIwLink refines the current network with the precise values from iw.
 func parseIwLink(out string, n *Network) {
 	for _, l := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(l, "Connected to "); ok {
+			mac, _, _ := strings.Cut(rest, " ")
+			n.BSSID = strings.ToLower(mac)
+			continue
+		}
 		k, v, ok := strings.Cut(strings.TrimSpace(l), ":")
 		if !ok {
 			continue

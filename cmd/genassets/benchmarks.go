@@ -30,7 +30,7 @@ func values(s string) []string {
 }
 
 func benchmarksJSON() ([]byte, error) {
-	d := bench.Dictionary{Version: "1.1", Metrics: map[string]bench.Metric{}, Features: features,
+	d := bench.Dictionary{Version: "1.2", Metrics: map[string]bench.Metric{}, Features: features,
 		HostRules: hostRules, HostParams: hostParams}
 	// fix is "title|step|step...".
 	add := func(id, section, label, unit, dir string, weight int, t th, what, why, fix string) {
@@ -129,9 +129,12 @@ func benchmarksJSON() ([]byte, error) {
 	num("wifi.link_rate", "wifi", "Wi-Fi link rate", "Mbps", "higher", 1, limits(300, 100),
 		"Negotiated radio speed between this device and the access point.", "Real speed is usually about half of this.",
 		"Raise the link rate|Move closer to the access point|Connect to 5 GHz or 6 GHz|Check whether the device only supports old Wi-Fi")
-	enum("wifi.encryption", "wifi", "Wi-Fi security", 3, "wpa3 wpa2", "wpa", "WPA2 (AES) or WPA3",
-		"The encryption protecting your Wi-Fi.", "Open, WEP and TKIP networks can be read or broken into, and TKIP also caps speed.",
-		"Secure the Wi-Fi network|Set security to WPA2-AES or WPA3 in the router|Use a long passphrase")
+	enum("wifi.encryption", "wifi", "Wi-Fi security", 3, "wpa3 wpa2", "wpa wpa-mixed", "WPA2 (AES) or WPA3",
+		"The encryption protecting your Wi-Fi.", "Open and WEP networks can be read or broken into within minutes. WPA1 and TKIP are outdated, weaker and cap speed.",
+		"Secure the Wi-Fi network|Open the router's settings page: type the Gateway address from this report into a browser and sign in (the password is often on the router's label)|Under Wireless or Wi-Fi security choose WPA2-Personal (AES) or WPA3, not WEP, WPA, TKIP or a mixed WPA/WPA2 mode|Set a long new passphrase, save, then reconnect each device|If a very old device can no longer connect, replace it rather than weakening the router")
+	enum("wifi.wps", "wifi", "WPS (Wi-Fi Protected Setup)", 3, "off", "on", "Off",
+		"A shortcut that lets devices join with a button or an 8-digit PIN instead of the password.", "The WPS PIN can be guessed, which gives away your Wi-Fi password however strong it is.",
+		"Turn off WPS|Open the router's settings page: type the Gateway address from this report into a browser and sign in|Find WPS, usually under Wireless or Wi-Fi settings, switch it off and save|Connect new devices with the Wi-Fi password instead")
 
 	num("cable.link_speed", "cable", "Wired link speed", "Mbps", "higher", 3, limits(1000, 100),
 		"Speed the network port negotiated with the other end of the cable.", "100 Mbps on a gigabit port usually means a broken wire pair or bad plug.",
@@ -235,6 +238,11 @@ func benchmarksJSON() ([]byte, error) {
 	num("watchdog.outages", "watchdog", "Dropouts in 24 hours", "", "lower", 3, limits(0, 2),
 		"Times the background monitor lost the router, provider or internet.", "It catches evening dropouts that a single test misses.",
 		"Chase intermittent dropouts|Check which hop fails in the outage log|Send the log to your provider if the failures are beyond your router")
+	num("watchdog.spikes", "watchdog", "Latency spikes in 24 hours", "", "lower", 1, limits(3, 20),
+		"Periods when replies suddenly took far longer than normal.", "Spikes freeze calls and games even though nothing disconnects.",
+		"Smooth out latency spikes|Note the times in the timeline and what was running then (backups, updates, uploads)|If the router spikes too, move closer or use a cable|If only the internet spikes, send the report to your provider")
+	// Far above the grading thresholds: these mark stalls, not merely slow links.
+	d.SpikeMS = map[string]float64{"router": 100, "provider": 150, "internet": 250}
 
 	return json.MarshalIndent(d, "", " ")
 }
@@ -246,7 +254,7 @@ var features = map[string]bench.Feature{
 		"The first hop that loses data shows whether to blame your home or your provider.", "Loss at the router: fix Wi-Fi or cabling. Loss beyond it: send the report to your provider."),
 	"wan": explain("Internet line", "Identifies your connection type, and reads the modem's signal page and the router's line status where they are shared.",
 		"Normal values differ between fiber, cable, DSL and mobile.", "Keep connectors tight, avoid splitters, and give your provider the signal readings."),
-	"wifi": explain("Wi-Fi & room test", "Signal, channel, width and security, plus a room-by-room walk-through.",
+	"wifi": explain("Wi-Fi & room test", "Signal, channel, width, encryption and WPS, plus a room-by-room walk-through.",
 		"Most home complaints are weak or crowded Wi-Fi.", "Centre the router, pick a clear channel, use WPA2/WPA3 and add wired access points."),
 	"cable": explain("In-wall cable test", "Two laptops running NetPulse measure the wiring between two ports.",
 		"A single broken wire silently drops a gigabit port to 100 Mbps.", "Re-terminate bad wall jacks, replace patch cables and avoid old switches."),
@@ -262,7 +270,7 @@ var features = map[string]bench.Feature{
 		"Old protocols and open ports are how home devices get taken over.", "Disable Telnet, FTP and UPnP, and keep firmware updated."),
 	"host_security": explain("My Laptop Security & App Traffic", "Lists the programs on this computer that are using the network, the ports they open, who they talk to and how fast.",
 		"Spyware and forgotten software show up here as open ports or unexpected connections.", "Open anything flagged, remove software you do not recognise, and keep the firewall on. A flag is a prompt to check, not proof of infection."),
-	"watchdog": explain("24-hour watchdog", "Pings each checkpoint every 30 seconds and logs outages.",
+	"watchdog": explain("24-hour watchdog", "Pings each checkpoint every 30 seconds and logs outages and latency spikes.",
 		"Intermittent faults rarely happen while you are testing.", "Leave it running overnight, then export the report."),
 }
 

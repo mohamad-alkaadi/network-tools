@@ -18,13 +18,34 @@ The dashboard opens at http://localhost:8080. To use a phone, press **Connect a 
 | `--headless` | off | Do not open a browser; the dashboard still runs |
 | `--watchdog` | off | Start logging outages every 30 s |
 | `--no-lan-scan` | off | No ping sweep or port scan of other devices. Use on networks you do not manage |
+| `--update-db` | | Download fresh provider (iptoasn) and device-maker (IEEE) tables into the data directory and exit |
 | `--report file.pdf` | | Run one full check, write the PDF and exit (no dashboard; `--port`, `--headless` and `--watchdog` have no effect) |
-| `--data dir` | your user config directory, `netpulse/` | Where the database and pairing token are kept |
+| `--data dir` | your user config directory, `netpulse/` | Where the database, pairing token and downloaded tables are kept |
 | `--version` | | Print the version and exit |
 
 Only scan networks you own or have permission to check. Without `--no-lan-scan`, a full check pings the addresses on your subnet and probes common ports on the devices it finds.
 
 On Linux the `ping` tool must be installed. `nmcli` and `iw` add Wi-Fi detail.
+
+## Wi-Fi security check
+
+The network this computer is connected to is flagged if it is open or uses WEP (bad), still accepts WPA1 or TKIP (warning), or has WPS enabled (warning), with router steps to fix it.
+
+| System | Encryption | WPS |
+|---|---|---|
+| Linux | `nmcli` | `iw` (cached scan, no root) |
+| Windows 10/11 | `netsh` | WLAN API; Windows 11 may require location permission |
+| macOS | `system_profiler` | **Not readable.** The report says it was not checked |
+
+The Windows WPS reader is tested against constructed data, not yet on a real machine.
+
+## 24-hour timeline
+
+With the watchdog on, the dashboard and PDF show a bar of the last 24 hours: outages, latency spikes (a round trip over 100 ms to the router, 150 ms to the provider or 250 ms to the internet) and the time nothing was monitoring, such as while the computer slept. It samples every 30 seconds, so shorter events can be missed.
+
+## Lookup data
+
+Provider and device-maker tables are built into the program. `--update-db`, or **Update databases** on this computer's dashboard, downloads newer ones from iptoasn.com and the IEEE. They are used when newer than the built-in ones. A failed or implausible download changes nothing. This is the only time NetPulse fetches data to store, and it sends nothing about you.
 
 ## Administrator rights
 

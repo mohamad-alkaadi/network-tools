@@ -1,5 +1,6 @@
 import { $, el, post, roomTest } from '/common.js';
 import { hostView } from '/host.js';
+import { timelineView } from '/timeline.js';
 
 const SECTIONS = ['speed', 'multihop', 'wan', 'wifi', 'cable', 'devices', 'printers', 'call_dns', 'transit_interception', 'security', 'host_security', 'watchdog'];
 const WORDS = { good: 'GOOD', fair: 'FAIR', bad: 'BAD', info: 'INFO' };
@@ -120,8 +121,7 @@ const extras = {
       await load();
     })),
     state.watchdog ? el('p', {}, 'Watching every 30 seconds. Keep NetPulse running.') : null,
-    state.outages.length ? el('ul', {}, state.outages.slice(0, 5).map((o) =>
-      el('li', {}, `${new Date(o.start).toLocaleTimeString()} - ${o.hop} (${o.target})`))) : null,
+    timelineView(state.timeline),
   ],
 };
 
@@ -139,7 +139,7 @@ function card(key) {
     (sec?.notes || []).map((n) => el('p', { class: host ? 'muted small' : false }, n)),
     (sec?.skipped || []).map((n) => el('p', { class: 'muted small' }, `Not checked: ${n}`)),
     extras[key]?.(sec),
-    (host ? [] : sec?.tables || []).filter((t) => t.rows?.length).map((t) => table(t, `${key}/${t.title}`)),
+    (host || key === 'watchdog' ? [] : sec?.tables || []).filter((t) => t.rows?.length).map((t) => table(t, `${key}/${t.title}`)),
     el('button', { class: 'quiet small', disabled: running, onclick: () => run([key]) }, 'Check again'));
 }
 
@@ -180,6 +180,11 @@ function render() {
     if (focused) input.focus();
   }
 
+  $('db-info').textContent = `Lookup data: ${state.databases.map((d) =>
+    `${d.name}, ${d.downloaded ? 'downloaded' : 'built in'} ${new Date(d.date).toLocaleDateString()}`).join(' · ')}`;
+  $('update-db').hidden = !state.loopback;
+  $('update-db').disabled = state.updating || running;
+  $('update-db').textContent = state.updating ? 'Updating...' : 'Update databases';
   $('medium').value = state.medium || '';
   $('pair').hidden = !state.pair_url;
   $('full-pdf').classList.toggle('disabled', !scan);
@@ -231,6 +236,7 @@ function listen() {
     } else if (e.type === 'done') { say('Check finished.'); load().catch(fail); }
     else if (e.type === 'error') { setRunning(false); say(e.message); }
     else if (e.type === 'refresh') load().catch(fail);
+    else if (e.type === 'db') { say(e.message); load().then(() => alert(e.message), fail); }
   };
   events.onopen = () => load().catch(fail);
 }
@@ -251,6 +257,14 @@ async function start() {
     location.href = `/api/report/pdf?${q}`;
   };
   $('pair').onclick = () => showPair();
+  $('update-db').onclick = async () => {
+    if (!confirm('Download new lookup data from iptoasn.com and ieee.org? Nothing about you or your network is sent.')) return;
+    try {
+      await post('/api/update-db');
+      say('Downloading lookup data...');
+      await load();
+    } catch (err) { fail(err); }
+  };
   $('room-bar').onclick = () => {
     $('card-wifi').scrollIntoView({ behavior: 'smooth' });
     $('room-name').focus({ preventScroll: true });

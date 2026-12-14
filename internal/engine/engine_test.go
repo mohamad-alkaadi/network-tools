@@ -83,3 +83,22 @@ func TestEmptyListsEncodeAsArrays(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+func TestWiFiSecurityWarnings(t *testing.T) {
+	for _, c := range []struct{ id, token, status string }{
+		{"wifi.wps", "off", "good"}, {"wifi.wps", "on", "fair"},
+		{"wifi.encryption", "wpa2", "good"}, {"wifi.encryption", "wpa", "fair"}, {"wifi.encryption", "wpa-mixed", "fair"},
+		{"wifi.encryption", "wep", "bad"}, {"wifi.encryption", "open", "bad"},
+	} {
+		s := scan("", sec("wifi", model.Metric{ID: c.id, Token: c.token, Display: "x"}))
+		if err := Evaluate(s); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Sections[0].Metrics[0].Status; got != c.status {
+			t.Errorf("%s %s = %s, want %s", c.id, c.token, got, c.status)
+		}
+		if c.status != "good" && (len(s.Issues) != 1 || len(s.Issues[0].Steps) < 3 || !strings.Contains(strings.ToLower(strings.Join(s.Issues[0].Steps, " ")), "router")) {
+			t.Errorf("%s %s needs router fix steps: %+v", c.id, c.token, s.Issues)
+		}
+	}
+}

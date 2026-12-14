@@ -25,6 +25,7 @@ import (
 	"netpulse/internal/report"
 	"netpulse/internal/server"
 	"netpulse/internal/store"
+	"netpulse/internal/tables"
 )
 
 func main() {
@@ -39,15 +40,37 @@ func main() {
 	noScan := flag.Bool("no-lan-scan", false, "do not sweep or port-scan other devices (use on networks you do not manage)")
 	once := flag.String("report", "", "run one full scan, write a PDF to this file and exit")
 	data := flag.String("data", filepath.Join(dir, "netpulse"), "directory for the database and pairing token")
+	update := flag.Bool("update-db", false, "download fresh provider and device-maker tables into the data directory and exit")
 	version := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *version {
 		fmt.Println("netpulse", report.Version)
 		return
 	}
+	if *update {
+		if err := updateTables(*data); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := run(*data, *port, *headless, *watchdog, !*noScan, *once); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func updateTables(dir string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	fmt.Println("Downloading from", tables.ASNSource, "and", tables.OUISource)
+	err := tables.Update(ctx, tables.Options{Dir: dir})
+	for _, t := range tables.Status() {
+		source := "built in"
+		if t.Downloaded {
+			source = "downloaded"
+		}
+		fmt.Printf("%s: %d entries, %s %s\n", t.Name, t.Records, source, t.Date.Format("2006-01-02"))
+	}
+	return err
 }
 
 // pairingToken is stored so paired phones keep working after a restart.
@@ -70,6 +93,7 @@ func run(dir string, port int, headless, watchdog, lanScan bool, once string) er
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	tables.Load(dir)
 	st, err := store.Open(filepath.Join(dir, "netpulse.db"))
 	if err != nil {
 		return fmt.Errorf("opening the database: %w", err)
@@ -81,7 +105,7 @@ func run(dir string, port int, headless, watchdog, lanScan bool, once string) er
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	app := server.New(ctx, st, server.Config{Port: port, Token: token, LANScan: lanScan})
+	app := server.New(ctx, st, server.Config{Port: port, Token: token, LANScan: lanScan, DataDir: dir})
 
 	if once != "" {
 		sc, err := app.Scan(ctx, bench.SectionKeys)

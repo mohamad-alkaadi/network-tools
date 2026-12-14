@@ -74,6 +74,9 @@ func prefix(mac string) (p [3]byte, ok bool) {
 	return p, n == 6
 }
 
+// Len is the number of prefixes.
+func (o OUI) Len() int { return len(o.recs) / 7 }
+
 // Vendor returns the manufacturer for mac, or "" if unknown.
 func (o OUI) Vendor(mac string) string {
 	p, ok := prefix(mac)
@@ -127,6 +130,9 @@ func (a ASN) info(idx uint32) (AS, bool) {
 	r := a.as[idx*10:]
 	return AS{Number: be.Uint32(r), Name: str(a.strs, be.Uint32(r[4:])), Country: unsafe.String(&r[8], 2)}, true
 }
+
+// Len is the number of address ranges.
+func (a ASN) Len() int { return len(a.v4)/12 + len(a.v6)/20 }
 
 // Lookup returns the AS announcing ip. Private and unrouted space misses.
 func (a ASN) Lookup(ip netip.Addr) (AS, bool) {

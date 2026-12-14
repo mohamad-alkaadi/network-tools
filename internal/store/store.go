@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -27,6 +28,9 @@ CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGE
 CREATE TABLE IF NOT EXISTS rooms(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS outages(id INTEGER PRIMARY KEY, start INTEGER NOT NULL,
   end INTEGER NOT NULL DEFAULT 0, hop TEXT NOT NULL, target TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watch_spans(id INTEGER PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS spikes(id INTEGER PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL,
+  hop TEXT NOT NULL, peak REAL NOT NULL, samples INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS device_speeds(ip TEXT PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL);`
 
 // Store wraps the database.
@@ -226,21 +230,114 @@ func (s *Store) EndOutage(id int64, end time.Time) error {
 	return err
 }
 
-// Outages returns outages that started after since, newest first.
-func (s *Store) Outages(since time.Time) ([]model.Outage, error) {
-	out := []model.Outage{}
-	err := s.each("SELECT start,end,hop,target FROM outages WHERE start>=? ORDER BY start DESC LIMIT 500", []any{since.Unix()}, func(r *sql.Rows) error {
-		var o model.Outage
-		var a, b int64
-		err := r.Scan(&a, &b, &o.Hop, &o.Target)
-		o.Start = time.Unix(a, 0)
-		if b != 0 {
-			o.End = time.Unix(b, 0)
+// logDays bounds the watchdog history.
+const logDays = 7 * 24 * time.Hour
+
+// StartWatch records that monitoring began, and prunes old history.
+func (s *Store) StartWatch(t time.Time) (int64, error) {
+	cut := t.Add(-logDays).Unix()
+	for _, q := range []string{"DELETE FROM watch_spans WHERE end<?", "DELETE FROM spikes WHERE end<?",
+		"DELETE FROM outages WHERE start<? AND end>0"} {
+		if _, err := s.db.Exec(q, cut); err != nil {
+			return 0, err
 		}
-		out = append(out, o)
+	}
+	r, err := s.db.Exec("INSERT INTO watch_spans(start,end) VALUES(?,?)", t.Unix(), t.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// Beat extends a monitoring span.
+func (s *Store) Beat(id int64, t time.Time) error {
+	_, err := s.db.Exec("UPDATE watch_spans SET end=? WHERE id=?", t.Unix(), id)
+	return err
+}
+
+// StartSpike records the beginning of a latency spike.
+func (s *Store) StartSpike(p model.Spike) (int64, error) {
+	r, err := s.db.Exec("INSERT INTO spikes(start,end,hop,peak,samples) VALUES(?,?,?,?,?)", p.Start.Unix(), p.End.Unix(), p.Hop, p.PeakMS, p.Samples)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// UpdateSpike extends a spike.
+func (s *Store) UpdateSpike(id int64, p model.Spike) error {
+	_, err := s.db.Exec("UPDATE spikes SET end=?,peak=?,samples=? WHERE id=?", p.End.Unix(), p.PeakMS, p.Samples, id)
+	return err
+}
+
+// stale is how long after its last beat a span counts as still running.
+const stale = 2 * time.Minute
+
+// Timeline returns the 24 hours of watchdog history ending at now.
+func (s *Store) Timeline(now time.Time) (model.Timeline, error) {
+	from := now.Add(-24 * time.Hour)
+	t := model.Timeline{From: from, To: now, Watched: []model.Span{}, Outages: []model.Outage{}, Spikes: []model.Spike{}}
+	var spans []model.Span // unclipped, to close abandoned outages
+	err := s.each("SELECT start,end FROM watch_spans ORDER BY start DESC LIMIT 1000", nil, func(r *sql.Rows) error {
+		var a, b int64
+		err := r.Scan(&a, &b)
+		spans = append(spans, model.Span{Start: time.Unix(a, 0), End: time.Unix(b, 0)})
 		return err
 	})
-	return out, err
+	if err != nil {
+		return t, err
+	}
+	for _, p := range slices.Backward(spans) {
+		if p.End.Before(from) || p.Start.After(now) {
+			continue
+		}
+		if p.Start.Before(from) {
+			p.Start = from
+		}
+		t.Watched = append(t.Watched, p)
+	}
+	err = s.each("SELECT start,end,hop,target FROM outages WHERE start>=? AND (end=0 OR end>=?) ORDER BY start DESC LIMIT 500",
+		[]any{now.Add(-logDays).Unix(), from.Unix()}, func(r *sql.Rows) error {
+			var o model.Outage
+			var a, b int64
+			if err := r.Scan(&a, &b, &o.Hop, &o.Target); err != nil {
+				return err
+			}
+			o.Start = time.Unix(a, 0)
+			if b != 0 {
+				o.End = time.Unix(b, 0)
+			} else {
+				// An outage left open by a killed process ends where the
+				// monitoring that saw it ended.
+				// No such monitoring at all means it was abandoned long ago.
+				seen := model.Span{Start: o.Start, End: o.Start}
+				for _, p := range spans {
+					if !p.Start.After(o.Start) {
+						seen = p
+						break
+					}
+				}
+				if now.Sub(seen.End) > stale && !seen.End.Before(o.Start) {
+					o.End = seen.End
+				}
+			}
+			if o.End.IsZero() || !o.End.Before(from) {
+				t.Outages = append(t.Outages, o)
+			}
+			return nil
+		})
+	if err != nil {
+		return t, err
+	}
+	err = s.each("SELECT start,end,hop,peak,samples FROM spikes WHERE end>=? ORDER BY start DESC LIMIT 500", []any{from.Unix()}, func(r *sql.Rows) error {
+		var p model.Spike
+		var a, b int64
+		err := r.Scan(&a, &b, &p.Hop, &p.PeakMS, &p.Samples)
+		p.Start, p.End = time.Unix(a, 0), time.Unix(b, 0)
+		t.Spikes = append(t.Spikes, p)
+		return err
+	})
+	return t, err
 }
 
 // AddDeviceSpeed keeps the latest result per device.

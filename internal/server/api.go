@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +27,7 @@ import (
 	"netpulse/internal/probes"
 	"netpulse/internal/report"
 	"netpulse/internal/store"
+	"netpulse/internal/tables"
 )
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
@@ -48,6 +51,7 @@ func (s *Server) lanURL(path string) string {
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": report.Version, "scanning": s.scanning.Load(), "loopback": loopback(r), "lan_scan": s.cfg.LANScan}
+	out["databases"], out["updating"] = tables.Status(), s.updating.Load()
 	s.mu.Lock()
 	out["medium"], out["peer"], out["watchdog"], out["listening"] = s.medium, s.peer, s.watchOff != nil, s.listener != nil
 	out["listen_locked"] = s.locked
@@ -74,12 +78,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	outages, err := s.store.Outages(time.Now().Add(-24 * time.Hour))
+	timeline, err := s.store.Timeline(time.Now())
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	out["history"], out["rooms"], out["speeds"], out["outages"] = history, rooms, speeds, outages
+	out["history"], out["rooms"], out["speeds"], out["timeline"] = history, rooms, speeds, timeline
 	latest, err := s.store.Latest()
 	if err == nil {
 		if before, err := s.store.Baseline(latest.ID); err == nil {
@@ -118,6 +122,10 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.updating.Load() {
+		http.Error(w, "the lookup data is updating; try again in a minute", http.StatusConflict)
+		return
+	}
 	if s.busy.Load() || !s.scanning.CompareAndSwap(false, true) {
 		http.Error(w, errBusy.Error(), http.StatusConflict)
 		return
@@ -129,6 +137,21 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// latestOrWatchdog is the latest scan. Before the first check, a running
+// watchdog already has something worth sending, so it gets an empty scan.
+func (s *Server) latestOrWatchdog() (*model.Scan, error) {
+	sc, err := s.store.Latest()
+	if !errors.Is(err, store.ErrNotFound) {
+		return sc, err
+	}
+	now := time.Now()
+	t, terr := s.store.Timeline(now)
+	if terr != nil || !hasHistory(t) {
+		return nil, errors.Join(err, terr)
+	}
+	return &model.Scan{Time: now, Env: model.Env{OS: runtime.GOOS, Arch: runtime.GOARCH}}, nil
 }
 
 func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +186,7 @@ func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-	} else if sc, err = s.store.Latest(); err != nil {
+	} else if sc, err = s.latestOrWatchdog(); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -172,7 +195,7 @@ func (s *Server) reportPDF(w http.ResponseWriter, r *http.Request) {
 		o.Compare = engine.Compare(before, sc)
 	}
 	// Live logs belong to the current report, not to an old scan.
-	if latest, err := s.store.Latest(); err == nil && latest.ID == sc.ID {
+	if latest, err := s.latestOrWatchdog(); err == nil && latest.ID == sc.ID {
 		if err := s.decorate(sc); err != nil {
 			s.fail(w, err)
 			return
@@ -271,7 +294,7 @@ func (s *Server) SetWatchdog(on bool) {
 	switch {
 	case on && s.watchOff == nil:
 		ctx, cancel := context.WithCancel(s.ctx)
-		s.watchOff, s.watched = cancel, true
+		s.watchOff = cancel
 		s.watchRun.Add(1)
 		go func() {
 			defer s.watchRun.Done()
@@ -396,6 +419,33 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.medium = in.Medium
 	s.mu.Unlock()
 	writeJSON(w, in)
+}
+
+// updateDatabases downloads new lookup tables. It writes files and contacts
+// other servers, so only the computer running NetPulse may ask for it.
+func (s *Server) updateDatabases(w http.ResponseWriter, r *http.Request) {
+	if !loopback(r) {
+		http.Error(w, "databases are updated from the computer running NetPulse", http.StatusForbidden)
+		return
+	}
+	// A scan must not be measured while a download fills the line.
+	if s.scanning.Load() || !s.busy.CompareAndSwap(false, true) {
+		http.Error(w, "another test is running", http.StatusConflict)
+		return
+	}
+	s.updating.Store(true)
+	go func() {
+		defer debug.FreeOSMemory()
+		msg := "Databases updated."
+		if err := s.updateDB(s.ctx); err != nil {
+			log.Printf("database update failed: %v", err)
+			msg = "The update did not finish, so the previous data is still in use. Check the internet connection, or see the NetPulse terminal window."
+		}
+		s.updating.Store(false)
+		s.busy.Store(false)
+		s.events.send(event{Type: "db", Message: msg})
+	}()
+	w.WriteHeader(http.StatusAccepted)
 }
 
 const maxSpeedMB = 32

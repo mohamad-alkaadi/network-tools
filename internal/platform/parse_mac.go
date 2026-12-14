@@ -92,6 +92,8 @@ func (s spNetwork) network() Network {
 	switch m := s.Security; {
 	case strings.Contains(m, "wpa3"):
 		n.Security = "wpa3"
+	case strings.Contains(m, "wpa") && strings.Contains(m, "mixed"):
+		n.Security = "wpa-mixed"
 	case strings.Contains(m, "wpa2"):
 		n.Security = "wpa2"
 	case strings.Contains(m, "wpa"):

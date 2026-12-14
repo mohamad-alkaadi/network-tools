@@ -82,8 +82,8 @@ func TestRoomsOutagesDevices(t *testing.T) {
 	if err := s.EndOutage(id, now); err != nil {
 		t.Fatal(err)
 	}
-	if o, _ := s.Outages(now.Add(-24 * time.Hour)); len(o) != 1 || o[0].End.IsZero() {
-		t.Fatalf("outages = %+v", o)
+	if tl, _ := s.Timeline(now); len(tl.Outages) != 1 || tl.Outages[0].End.IsZero() {
+		t.Fatalf("outages = %+v", tl.Outages)
 	}
 	s.AddDeviceSpeed(model.DeviceSpeed{Time: now, IP: "192.168.1.5", LANDown: 10})
 	s.AddDeviceSpeed(model.DeviceSpeed{Time: now.Add(time.Second), IP: "192.168.1.5", LANDown: 20})

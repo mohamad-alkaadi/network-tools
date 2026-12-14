@@ -39,7 +39,8 @@ type Network struct {
 	Band        string  // "2.4 GHz", "5 GHz", "6 GHz"
 	Width       int     // MHz, 0 if unknown
 	Rate        float64 // Mbps, 0 if unknown
-	Security    string  // open, wep, wpa, wpa2, wpa3
+	Security    string  // open, wep, wpa (WPA1 or TKIP), wpa-mixed, wpa2, wpa3
+	WPS         string  // on, off, or "" if it cannot be read
 }
 
 // WiFiInfo is the radio environment.
