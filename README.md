@@ -34,14 +34,26 @@ The network this computer is connected to is flagged if it is open or uses WEP (
 | System | Encryption | WPS |
 |---|---|---|
 | Linux | `nmcli` | `iw` (cached scan, no root) |
-| Windows 10/11 | `netsh` | WLAN API; Windows 11 may require location permission |
+| Windows 10/11 | WLAN API, so it works in any display language | WLAN API; Windows 11 may require location permission |
 | macOS | `system_profiler` | **Not readable.** The report says it was not checked |
 
-The Windows WPS reader is tested against constructed data, not yet on a real machine.
+The Windows Wi-Fi reader and the macOS CoreWLAN reader are tested against constructed data, not yet on real machines. macOS shows the connected access point's address only with Location Services allowed; without it the sticky-client check is skipped and says so. On Linux without `nmcli`, `iw` lists the nearby networks.
+
+## What a full check also tests
+
+- **Where is the fault?** A hop that ignores ping is timed with TCP connections (ports 443 and 80).
+- **Internet speed.** Uploads go to Cloudflare, or to `speedtest.clouvider.net` if Cloudflare refuses.
+- **Calls.** A 20 ms packet stream to a public STUN server (Cloudflare or Google), falling back to DNS and then TCP, gives a call score from 1 to 4.5. HTTP/3's UDP port 443 is compared with a TCP handshake to the same address; it is not a full HTTP/3 request.
+- **IPv6**, when active: the route, and the path MTU (not on Windows).
+- **Certificates** are checked against this computer's trusted root store, so a proxy that decrypts traffic shows up.
+- **Ports.** Exposed remote desktop, unencrypted router admin pages, outdated SSH algorithms and SMB without 3.1.1 encryption are marked for review.
+- **Printers.** If none announces itself, enter a printer's address or another subnet on the printer card to test whether a guest network or VLAN is hiding it.
+
+Every value on the dashboard can be tapped for its normal range and what to do.
 
 ## 24-hour timeline
 
-With the watchdog on, the dashboard and PDF show a bar of the last 24 hours: outages, latency spikes (a round trip over 100 ms to the router, 150 ms to the provider or 250 ms to the internet) and the time nothing was monitoring, such as while the computer slept. It samples every 30 seconds, so shorter events can be missed.
+With the watchdog on (it stays on across restarts, as do a chosen connection type and the last two-laptop result), the dashboard and PDF show a bar of the last 24 hours: outages, latency spikes (a round trip over 100 ms to the router or modem, 150 ms to the provider or 250 ms to the internet) and the time nothing was monitoring, such as while the computer slept. It samples every 30 seconds, so shorter events can be missed.
 
 ## Lookup data
 
@@ -53,7 +65,7 @@ NetPulse runs as a normal user. It pings with the system `ping` tool and opens n
 
 ## My Laptop Security & App Traffic
 
-Lists the programs on the computer running NetPulse that are using the network: listening ports, connections, who owns the remote address, and live speeds. Fixed rules mark each one **Normal**, **Review** or **Suspicious**; the rules' lists (backdoor ports, known browsers and sync programs) are in `data/benchmarks.json`. A flag is a reason to look, not proof of infection, and a program can give itself any name. Command lines are never collected.
+Lists the programs on the computer running NetPulse that are using the network: listening ports, connections, who owns the remote address, and live speeds. An upload is flagged only after three samples in a row (about 5 seconds). Fixed rules mark each one **Normal**, **Review** or **Suspicious**; the rules' lists (backdoor ports, known browsers and sync programs) are in `data/benchmarks.json`. A flag is a reason to look, not proof of infection, and a program can give itself any name. Command lines are never collected.
 
 | System | Tools used | Per-app speeds | Without administrator rights |
 |---|---|---|---|
@@ -68,7 +80,9 @@ Full reports and paired devices include this list. Use **PDF without usernames**
 ## Two-laptop wall test
 
 1. On the laptop at the far wall port, run NetPulse and press **Listen as Wall Receiver**. It shows a 4-digit PIN.
-2. On the other laptop, type that PIN and press **Test Wall Port**.
+2. On the other laptop, type that PIN and press **Test Wall Port**. If it does not find the listener, type the address the listening laptop shows. When both reach the router but not each other, the result says the switch or VLAN is keeping them apart.
+
+The test sends TCP both ways at once, then 50 Mbps of UDP both ways to measure loss and jitter.
 
 Allow UDP 49152 and TCP 49153 in the listening laptop's firewall. Listening stops after 10 minutes, or when you press Stop.
 
@@ -78,7 +92,7 @@ Both laptops must run the same release.
 
 ## Router telemetry
 
-NetPulse asks the router, over UPnP IGD and TR-064, for line status, maximum and DSL sync speeds, uptime and traffic totals. It only reads, and never sends a password. Many routers answer only part of this, or nothing; DSL sync speeds in particular usually need a login. Per-device byte counts appear only if the router volunteers them, which few do.
+NetPulse asks the router, over UPnP IGD and TR-064, for line status, maximum and DSL sync speeds, uptime and traffic totals. It only reads, and never sends a password. Many routers answer only part of this, or nothing; DSL sync speeds in particular usually need a login. Per-device byte counts and live rates appear only if the router volunteers them over TR-064, which few do. SNMP is not polled for them.
 
 ## LAN security boundary
 
