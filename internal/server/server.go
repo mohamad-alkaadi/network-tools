@@ -62,7 +62,9 @@ type Server struct {
 // New creates a server. Background work stops when ctx is cancelled.
 func New(ctx context.Context, st *store.Store, cfg Config) *Server {
 	update := func(ctx context.Context) error { return tables.Update(ctx, tables.Options{Dir: cfg.DataDir}) }
-	return &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, collectHost: probes.CollectHost, updateDB: update, requests: newLimiter(unpairedRate, unpairedBurst)}
+	s := &Server{cfg: cfg, ctx: ctx, store: st, localIPs: localIPs, collectHost: probes.CollectHost, updateDB: update, requests: newLimiter(unpairedRate, unpairedBurst)}
+	s.restore()
+	return s
 }
 
 func localIPs() []string {

@@ -27,7 +27,25 @@ var downloadURLs = []string{
 	"https://ash-speed.hetzner.com/100MB.bin",
 }
 
-const uploadURL = "https://speed.cloudflare.com/__up"
+// The fallbacks are public LibreSpeed servers, which discard what they are sent.
+var uploadURLs = []string{
+	"https://speed.cloudflare.com/__up",
+	"https://fra.speedtest.clouvider.net/backend/empty.php",
+	"https://nyc.speedtest.clouvider.net/backend/empty.php",
+}
+
+// firstThatWorks measures against each server in turn until one succeeds.
+func firstThatWorks(ctx context.Context, urls []string, measure func(string) (float64, error)) (mbps float64, server string, err error) {
+	for _, u := range urls {
+		if mbps, err = measure(u); err == nil {
+			return mbps, u, nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return 0, "", err
+}
 
 // noise is the shared, read-only upload payload.
 var noise = sync.OnceValue(func() []byte {
@@ -209,21 +227,18 @@ func speedProbe(ctx context.Context, r *run) (s model.Section) {
 	defer c.CloseIdleConnections()
 	var down, up float64
 	var err error
-	var server string
+	var server, upServer string
 	loaded := underLoad(ctx, func() {
-		for _, u := range downloadURLs {
-			if down, err = download(ctx, c, u); err == nil {
-				server = u
-				return
-			}
-		}
+		down, server, err = firstThatWorks(ctx, downloadURLs, func(u string) (float64, error) { return download(ctx, c, u) })
 	})
 	if err != nil {
 		s.Skip("Download test failed: " + err.Error())
 	} else {
 		s.Add("speed.download", down, fmt.Sprintf("%.0f Mbps", down))
 	}
-	loadedUp := underLoad(ctx, func() { up, err = upload(ctx, c, uploadURL) })
+	loadedUp := underLoad(ctx, func() {
+		up, upServer, err = firstThatWorks(ctx, uploadURLs, func(u string) (float64, error) { return upload(ctx, c, u) })
+	})
 	if err != nil {
 		s.Skip("Upload test failed: " + err.Error())
 	} else {
@@ -234,7 +249,7 @@ func speedProbe(ctx context.Context, r *run) (s model.Section) {
 		s.Add("speed.bufferbloat", added, fmt.Sprintf("%s (+%.0f ms)", bloatGrade(added), added))
 	}
 	s.Tables = append(s.Tables, model.Table{Title: "Speed test detail", Columns: []string{"Measurement", "Value"}, Rows: [][]string{
-		{"Download server", server}, {"Latency method", method},
+		{"Download server", server}, {"Upload server", upServer}, {"Latency method", method},
 		{"Idle ping", fmt.Sprintf("%.1f ms", idle.Median)},
 		{"Ping during download", fmt.Sprintf("%.1f ms", loaded.Median)},
 		{"Ping during upload", fmt.Sprintf("%.1f ms", loadedUp.Median)},

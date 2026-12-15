@@ -3,6 +3,7 @@ package probes
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"strings"
 	"sync"
@@ -82,28 +83,102 @@ type target struct {
 	ip        netip.Addr
 	rtts      []float64
 	sent      int
+	port      int // set when TCP connects stand in for ping
 }
 
-// sample pings every target once per second.
-func sample(ctx context.Context, targets []*target, rounds int) {
+// pinger is how a hop is reached; tests replace it.
+type pinger struct {
+	ping func(context.Context, netip.Addr) (platform.PingReply, error)
+	tcp  func(context.Context, netip.AddrPort) (float64, bool)
+}
+
+var realPinger = pinger{
+	func(ctx context.Context, ip netip.Addr) (platform.PingReply, error) {
+		return platform.Ping(ctx, ip, platform.PingOptions{})
+	},
+	tcpReach,
+}
+
+// tcpReach times a connect. A refusal is an answer too.
+func tcpReach(ctx context.Context, ap netip.AddrPort) (float64, bool) {
+	d := net.Dialer{Timeout: time.Second}
+	t := time.Now()
+	c, err := d.DialContext(ctx, "tcp", ap.String())
+	if err != nil && !platform.TimedRefusal(err) {
+		return 0, false
+	}
+	ms := float64(time.Since(t).Microseconds()) / 1000
+	if c != nil {
+		c.Close()
+	}
+	return ms, true
+}
+
+// sample times every target once per gap. A checkpoint that ping cannot reach,
+// because the tool is missing or blocked, is timed with TCP connects instead.
+func sample(ctx context.Context, targets []*target, rounds int, gap time.Duration, p pinger) {
 	var mu sync.Mutex
 	for i := 0; i < rounds && ctx.Err() == nil; i++ {
 		start := time.Now()
 		parallel(ctx, len(targets), func(j int) {
 			t := targets[j]
-			rep, err := platform.Ping(ctx, t.ip, platform.PingOptions{})
-			if err != nil {
+			if t.port != 0 {
+				ms, ok := p.tcp(ctx, netip.AddrPortFrom(t.ip, uint16(t.port)))
+				mu.Lock()
+				defer mu.Unlock()
+				t.sent++
+				if ok {
+					t.rtts = append(t.rtts, ms)
+				}
 				return
 			}
+			rep, err := p.ping(ctx, t.ip)
 			mu.Lock()
-			defer mu.Unlock()
-			t.sent++
-			if rep.OK {
-				t.rtts = append(t.rtts, rep.RTT)
+			if err == nil {
+				t.sent++
+				if rep.OK {
+					t.rtts = append(t.rtts, rep.RTT)
+				}
+			}
+			// Try TCP at once without a ping tool, else after three silences.
+			try := t.key != "" && len(t.rtts) == 0 && ((i == 0 && err != nil) || i == min(2, rounds-1))
+			mu.Unlock()
+			if !try {
+				return
+			}
+			for _, port := range []int{443, 80} {
+				if ms, ok := p.tcp(ctx, netip.AddrPortFrom(t.ip, uint16(port))); ok {
+					mu.Lock()
+					defer mu.Unlock()
+					// The silent pings were the filter, not loss.
+					t.port, t.rtts, t.sent = port, []float64{ms}, 1
+					return
+				}
 			}
 		})
-		sleep(ctx, time.Second-time.Since(start))
+		sleep(ctx, gap-time.Since(start))
 	}
+}
+
+// method says how a target was timed.
+func (t *target) method() string {
+	if t.port != 0 {
+		return fmt.Sprintf("TCP %d", t.port)
+	}
+	return "Ping"
+}
+
+// modemHop returns the modem or ONT behind the router, if there is one.
+func modemHop(ctx context.Context, gw netip.Addr, path []traceHop, ping func(context.Context, netip.Addr) (platform.PingReply, error)) netip.Addr {
+	if len(path) > 1 && path[1].IP.IsPrivate() {
+		return path[1].IP
+	}
+	if m := netip.MustParseAddr("192.168.100.1"); gw != m {
+		if rep, err := ping(ctx, m); err == nil && rep.OK {
+			return m
+		}
+	}
+	return netip.Addr{}
 }
 
 // ispHop returns the first router beyond the home network.
@@ -125,14 +200,7 @@ func multihopProbe(ctx context.Context, r *run) (s model.Section) {
 		}
 	}
 	add("router", "Hop 1: home router", r.gw)
-	modem := netip.Addr{}
-	if len(path) > 1 && path[1].IP.IsPrivate() {
-		modem = path[1].IP
-	} else if m := netip.MustParseAddr("192.168.100.1"); r.gw != m {
-		if rep, err := platform.Ping(ctx, m, platform.PingOptions{}); err == nil && rep.OK {
-			modem = m
-		}
-	}
+	modem := modemHop(ctx, r.gw, path, realPinger.ping)
 	add("modem", "Hop 2: modem / ONT", modem)
 	if r.online {
 		add("isp", "Hop 3: provider", ispHop(path))
@@ -158,12 +226,12 @@ func multihopProbe(ctx context.Context, r *run) (s model.Section) {
 			byIP[h.IP], all = t, append(all, t)
 		}
 	}
-	sample(ctx, all, 10)
-	if len(cps) > 0 && cps[0].sent == 0 {
-		s.Skip("The system ping tool is unavailable, so hops could not be tested.")
-		return
+	sample(ctx, all, 10, time.Second, realPinger)
+	for _, c := range cps {
+		if c.port != 0 {
+			s.Notes = append(s.Notes, fmt.Sprintf("%s was timed with TCP connections to port %d because ping got no reply.", c.name, c.port))
+		}
 	}
-
 	res := hopResults(cps)
 	s.Metrics, s.Notes = res.Metrics, append(s.Notes, res.Notes...)
 	s.Skipped = append(s.Skipped, res.Skipped...)
@@ -187,8 +255,9 @@ func multihopProbe(ctx context.Context, r *run) (s model.Section) {
 	}
 	for _, c := range cps {
 		row(c.name, c.ip.String(), c)
+		rows[len(rows)-1] = append(rows[len(rows)-1], c.method())
 	}
-	s.Tables = append(s.Tables, model.Table{Title: "Checkpoints", Columns: []string{"Checkpoint", "IP", "Network", "Loss", "Avg ms", "Worst ms", "Jitter ms"}, Rows: rows})
+	s.Tables = append(s.Tables, model.Table{Title: "Checkpoints", Columns: []string{"Checkpoint", "IP", "Network", "Loss", "Avg ms", "Worst ms", "Jitter ms", "Timed by"}, Rows: rows})
 	rows = [][]string{}
 	for _, h := range path {
 		if h.IP.IsValid() {
@@ -210,11 +279,11 @@ func hopResults(cps []*target) (s model.Section) {
 		if len(c.rtts) > 0 {
 			live = append(live, c)
 		} else {
-			s.Notes = append(s.Notes, c.name+" ("+c.ip.String()+") does not answer ping, so it is not graded.")
+			s.Notes = append(s.Notes, c.name+" ("+c.ip.String()+") does not answer ping or TCP connections, so it is not graded.")
 		}
 	}
 	if len(live) == 0 {
-		s.Skip("Nothing answered ping, so packet loss is unknown. A firewall may be blocking it.")
+		s.Skip("Nothing answered ping or TCP connections, so packet loss is unknown. A firewall may be blocking them.")
 		return
 	}
 	var chain []*target // router, modem, provider, then the better internet target

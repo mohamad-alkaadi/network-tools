@@ -128,7 +128,7 @@ func run(dir string, port int, headless, watchdog, lanScan bool, once string) er
 	if err != nil {
 		return fmt.Errorf("port %d is not available (try --port): %w", port, err)
 	}
-	app.SetWatchdog(watchdog)
+	app.RestoreWatchdog(watchdog)
 	defer app.SetWatchdog(false)
 	srv := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10}
 	url := "http://localhost:" + strconv.Itoa(port)

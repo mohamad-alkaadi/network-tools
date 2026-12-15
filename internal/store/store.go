@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS outages(id INTEGER PRIMARY KEY, start INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS watch_spans(id INTEGER PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS spikes(id INTEGER PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL,
   hop TEXT NOT NULL, peak REAL NOT NULL, samples INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS device_speeds(ip TEXT PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL);`
+CREATE TABLE IF NOT EXISTS device_speeds(ip TEXT PRIMARY KEY, ts INTEGER NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);`
 
 // Store wraps the database.
 type Store struct{ db *sql.DB }
@@ -356,4 +357,20 @@ func (s *Store) AddDeviceSpeed(d model.DeviceSpeed) error {
 // DeviceSpeeds returns the latest result of each device.
 func (s *Store) DeviceSpeeds() ([]model.DeviceSpeed, error) {
 	return jsonRows[model.DeviceSpeed](s, "SELECT json FROM device_speeds ORDER BY ts DESC LIMIT 100")
+}
+
+// Setting returns a saved choice, or "" if it was never made.
+func (s *Store) Setting(key string) (string, error) {
+	var v string
+	err := s.db.QueryRow("SELECT value FROM settings WHERE key=?", key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SetSetting saves a choice so it survives a restart.
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.db.Exec("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value)
+	return err
 }

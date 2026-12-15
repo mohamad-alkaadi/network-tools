@@ -245,7 +245,7 @@ func benchmarksJSON() ([]byte, error) {
 		"Periods when replies suddenly took far longer than normal.", "Spikes freeze calls and games even though nothing disconnects.",
 		"Smooth out latency spikes|Note the times in the timeline and what was running then (backups, updates, uploads)|If the router spikes too, move closer or use a cable|If only the internet spikes, send the report to your provider")
 	// Far above the grading thresholds: these mark stalls, not merely slow links.
-	d.SpikeMS = map[string]float64{"router": 100, "provider": 150, "internet": 250}
+	d.SpikeMS = map[string]float64{"router": 100, "modem": 100, "provider": 150, "internet": 250}
 
 	return json.MarshalIndent(d, "", " ")
 }

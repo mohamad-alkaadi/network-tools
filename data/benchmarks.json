@@ -1880,6 +1880,7 @@
  },
  "spike_ms": {
   "internet": 250,
+  "modem": 100,
   "provider": 150,
   "router": 100
  }

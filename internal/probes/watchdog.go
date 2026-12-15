@@ -117,13 +117,40 @@ func (r *recorder) stop(now time.Time) {
 	r.close(now)
 }
 
-// Watchdog pings the router, provider and internet every interval and logs
-// outages and latency spikes until ctx is cancelled.
+// watched are the hops monitored besides the internet itself.
+type watched struct{ gw, modem, isp netip.Addr }
+
+// watchChecks judges one round. A device that has never answered ping is not
+// judged by it, and a working internet proves the hops in between.
+func watchChecks(w watched, answered map[netip.Addr]bool, up func(netip.Addr) (bool, float64), internet bool, rtt float64) []check {
+	var checks []check
+	ok, ms := false, 0.0
+	target := "no gateway"
+	if w.gw.IsValid() {
+		ok, ms = up(w.gw)
+		target = w.gw.String()
+	}
+	answered[w.gw] = answered[w.gw] || ok
+	checks = append(checks, check{"router", target, w.gw.IsValid() && (ok || !answered[w.gw]), ms})
+	if w.modem.IsValid() {
+		ok, ms := up(w.modem)
+		answered[w.modem] = answered[w.modem] || ok
+		checks = append(checks, check{"modem", w.modem.String(), internet || ok || !answered[w.modem], ms})
+	}
+	if w.isp.IsValid() {
+		ok, ms := up(w.isp)
+		checks = append(checks, check{"provider", w.isp.String(), internet || ok, ms})
+	}
+	return append(checks, check{"internet", internetA.String(), internet, rtt})
+}
+
+// Watchdog pings the router, modem, provider and internet every interval and
+// logs outages and latency spikes until ctx is cancelled.
 func Watchdog(ctx context.Context, log WatchLog, interval time.Duration) {
 	rec := newRecorder(log, interval)
 	defer func() { rec.stop(time.Now()) }()
-	answered := map[netip.Addr]bool{} // routers that have replied at least once
-	var isp netip.Addr
+	answered := map[netip.Addr]bool{} // devices that have replied at least once
+	var w watched
 	up := func(ip netip.Addr) (bool, float64) {
 		for range 3 {
 			rep, err := platform.Ping(ctx, ip, platform.PingOptions{})
@@ -137,12 +164,17 @@ func Watchdog(ctx context.Context, log WatchLog, interval time.Duration) {
 		return false, 0
 	}
 	for {
-		gw, _ := platform.Gateway(ctx)
-		if !isp.IsValid() {
-			if a := ispHop(traceroute(ctx, internetA)); a.IsValid() {
+		w.gw, _ = platform.Gateway(ctx)
+		// The route is traced until the provider's router has been found.
+		if !w.isp.IsValid() {
+			path := traceroute(ctx, internetA)
+			if a := ispHop(path); a.IsValid() {
 				if ok, _ := up(a); ok {
-					isp = a
+					w.isp = a
 				}
+			}
+			if !w.modem.IsValid() {
+				w.modem = modemHop(ctx, w.gw, path, realPinger.ping)
 			}
 		}
 		internet, rtt := up(internetA)
@@ -150,22 +182,7 @@ func Watchdog(ctx context.Context, log WatchLog, interval time.Duration) {
 			internet, rtt = up(internetB)
 		}
 		internet = internet || reachable(ctx, "1.1.1.1:443")
-
-		var checks []check
-		routerUp, routerRTT := false, 0.0
-		target := "no gateway"
-		if gw.IsValid() {
-			routerUp, routerRTT = up(gw)
-			target = gw.String()
-		}
-		answered[gw] = answered[gw] || routerUp
-		// A router that has never answered ping is not judged by it.
-		checks = append(checks, check{"router", target, gw.IsValid() && (routerUp || !answered[gw]), routerRTT})
-		if isp.IsValid() {
-			ok, ispRTT := up(isp)
-			checks = append(checks, check{"provider", isp.String(), internet || ok, ispRTT})
-		}
-		checks = append(checks, check{"internet", internetA.String(), internet, rtt})
+		checks := watchChecks(w, answered, up, internet, rtt)
 		if ctx.Err() != nil {
 			return // a cancelled ping is not an outage
 		}

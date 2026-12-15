@@ -317,6 +317,11 @@ func (s *Server) watchdog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.SetWatchdog(in.On)
+	value := "off"
+	if in.On {
+		value = "on"
+	}
+	s.save(keyWatchdog, value)
 	writeJSON(w, in)
 }
 
@@ -382,9 +387,7 @@ func (s *Server) lanTest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.exclusive(w, func() {
 		res := probes.TestWallPort(r.Context(), in.PIN)
-		s.mu.Lock()
-		s.peer = &res
-		s.mu.Unlock()
+		s.savePeer(res)
 		if _, err := s.Scan(r.Context(), []string{"cable"}); err != nil {
 			s.fail(w, err)
 			return
@@ -411,13 +414,14 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"", "fiber", "coax", "dsl", "wireless"}, in.Medium) {
+	if !slices.Contains(mediums, in.Medium) {
 		http.Error(w, "unknown connection type", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
 	s.medium = in.Medium
 	s.mu.Unlock()
+	s.save(keyMedium, in.Medium)
 	writeJSON(w, in)
 }
 
