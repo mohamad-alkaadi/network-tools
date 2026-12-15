@@ -215,6 +215,9 @@ func benchmarksJSON() ([]byte, error) {
 	num("security.unsafe", "security", "Unsafe services", "", "lower", 2, limits(0, 1),
 		"Open ports using unencrypted or outdated protocols.", "Anyone on your network can read logins sent to them.",
 		"Turn off unsafe services|Disable Telnet and FTP|Use HTTPS for router and device admin pages|Update device firmware")
+	num("security.review", "security", "Services to review", "", "lower", 1, limits(0, 1000),
+		"Services that work but are exposed or weakly protected: Remote Desktop, an unencrypted router sign-in page, old SSH algorithms or file sharing without encryption.", "They are not broken, but each one makes an attack on your network easier.",
+		"Tighten these services|Turn off Remote Desktop where it is not used|Turn on HTTPS for the router's admin page and reach it that way|Update firmware, or disable old SSH algorithms and require SMB 3.1.1 encryption")
 	num("security.upnp_forwards", "security", "Ports opened to the internet", "", "lower", 2, limits(0, 3),
 		"Inbound doors opened on the router, usually automatically by UPnP.", "Each one exposes a device to the whole internet.",
 		"Close unneeded port forwards|Review the list in the report|Disable UPnP in the router if you do not need it")

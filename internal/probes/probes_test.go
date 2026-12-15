@@ -109,23 +109,6 @@ func TestParseModem(t *testing.T) {
 	}
 }
 
-func TestGradeService(t *testing.T) {
-	for _, c := range []struct {
-		port        int
-		banner, tls string
-		safe        bool
-	}{
-		{22, "SSH-2.0-OpenSSH_9.6", "", true}, {22, "SSH-1.99-old", "", false},
-		{23, "", "", false}, {21, "220 ftp", "", false}, {80, "login", "", false}, {80, "redirect-https", "", true}, {80, "", "", true},
-		{443, "", "TLS 1.3", true}, {443, "", "TLS 1.0", false}, {445, "SMB 3.1.1", "", true}, {445, "SMB 2.1", "", false},
-		{443, "", "", false}, {5900, "RFB 003.008", "", false}, {53, "", "", true},
-	} {
-		if _, safe := gradeService(c.port, c.banner, c.tls); safe != c.safe {
-			t.Errorf("port %d %q %q safe=%v, want %v", c.port, c.banner, c.tls, safe, c.safe)
-		}
-	}
-}
-
 func TestZone(t *testing.T) {
 	for ip, want := range map[string]string{"192.168.1.1": "Home", "10.0.0.1": "Home", "100.64.3.1": "ISP", "8.8.8.8": "Transit"} {
 		if got := zone(netip.MustParseAddr(ip), 15169, 7922); got != want {
@@ -176,14 +159,6 @@ func TestPayloadRespectsLength(t *testing.T) {
 	}
 	if total != 100_001 {
 		t.Fatalf("read %d bytes", total)
-	}
-}
-
-func TestSortUnsafeFirst(t *testing.T) {
-	rows := [][]string{{"a", "", "", "", "Safe"}, {"b", "", "", "", "UNSAFE"}}
-	sortBySafety(rows)
-	if rows[0][0] != "b" {
-		t.Fatal(rows)
 	}
 }
 

@@ -704,6 +704,30 @@
     "Turn off client isolation on the router"
    ]
   },
+  "security.review": {
+   "section": "security",
+   "label": "Services to review",
+   "direction": "lower",
+   "weight": 1,
+   "thresholds": {
+    "default": {
+     "good": [
+      0
+     ],
+     "fair": [
+      1000
+     ]
+    }
+   },
+   "what": "Services that work but are exposed or weakly protected: Remote Desktop, an unencrypted router sign-in page, old SSH algorithms or file sharing without encryption.",
+   "why": "They are not broken, but each one makes an attack on your network easier.",
+   "fix_title": "Tighten these services",
+   "improve": [
+    "Turn off Remote Desktop where it is not used",
+    "Turn on HTTPS for the router's admin page and reach it that way",
+    "Update firmware, or disable old SSH algorithms and require SMB 3.1.1 encryption"
+   ]
+  },
   "security.unsafe": {
    "section": "security",
    "label": "Unsafe services",

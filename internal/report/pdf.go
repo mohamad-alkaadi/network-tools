@@ -143,8 +143,11 @@ func (d *doc) table(widths []float64, head []string, rows [][]string, status int
 		for i, w := range widths {
 			if i == status && !header && i < len(cells) {
 				k := strings.ToLower(cells[i])
-				if k == "unsafe" {
+				switch {
+				case k == "unsafe":
 					k = bench.Bad
+				case strings.HasPrefix(k, "review /"):
+					k = model.Review
 				}
 				if c, ok := colors[k]; ok {
 					d.font("B", 8.5, c)
