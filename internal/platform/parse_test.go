@@ -111,3 +111,24 @@ func TestCountersDoNotCountCRCTwice(t *testing.T) {
 		t.Fatalf("got %d, want 3", n)
 	}
 }
+
+func TestParsePingIPv6(t *testing.T) {
+	for name, c := range map[string]struct {
+		out  string
+		want PingReply
+	}{
+		"linux reply": {"PING 2606:4700:4700::1111(2606:4700:4700::1111) 56 data bytes\n64 bytes from 2606:4700:4700::1111: icmp_seq=1 ttl=57 time=10.5 ms\n",
+			PingReply{OK: true, RTT: 10.5, From: netip.MustParseAddr("2606:4700:4700::1111")}},
+		"linux hop": {"PING x(x) 56 data bytes\nFrom 2001:db8::1 icmp_seq=1 Time exceeded: Hop limit\n",
+			PingReply{Hop: true, From: netip.MustParseAddr("2001:db8::1")}},
+		"linux too big": {"PING x(x) 1452 data bytes\nFrom 2001:db8::1 icmp_seq=1 Packet too big: mtu=1480\n", PingReply{TooBig: true}},
+		"macos hop": {"PING6(56=40+8+8 bytes) 2001:db8::2 --> 2606:4700:4700::1111\n56 bytes from 2001:db8::1, Time exceeded\n",
+			PingReply{Hop: true, From: netip.MustParseAddr("2001:db8::1")}},
+		"windows reply": {"\r\nPinging 2606:4700:4700::1111 with 32 bytes of data:\r\nReply from 2606:4700:4700::1111: time=12ms \r\n",
+			PingReply{OK: true, RTT: 12, From: netip.MustParseAddr("2606:4700:4700::1111")}},
+	} {
+		if got := parsePing(c.out, "2606:4700:4700::1111"); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
+}

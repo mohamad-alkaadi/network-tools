@@ -151,6 +151,12 @@ func benchmarksJSON() ([]byte, error) {
 	num("cable.udp_loss", "cable", "Wall port packet loss", "%", "lower", 3, limits(0.5, 2),
 		"Datagrams lost between the two laptops.", "A healthy cable run loses essentially nothing.",
 		"Fix loss on the cable run|Replace patch cables|Test a different wall port")
+	num("cable.udp_jitter", "cable", "Wall port jitter", "ms", "lower", 1, limits(2, 10),
+		"Variation in datagram timing between the two laptops.", "A healthy wired run delivers very evenly.",
+		"Steady the wired link|Replace patch cables|Bypass old switches or powerline adapters")
+	enum("cable.isolation", "cable", "Path between the laptops", 3, "none", "suspected filtered firewall", "The two laptops reach each other",
+		"What stands between two laptops that are both on your network.", "Isolation stops printing, file sharing and casting.",
+		"Remove the isolation|Turn off AP or port isolation in the router or switch|Put both ports in the same VLAN and off the Guest network|Allow NetPulse through the other laptop's firewall")
 	enum("cable.peer", "cable", "Other laptop reachable", 2, "found", "", "Found on the same network",
 		"Whether the second laptop running NetPulse can be seen.", "If both are online but cannot see each other, something is separating them.",
 		"Let the two laptops see each other|Make sure the other laptop is in Listen mode|Turn off AP isolation / client isolation and use the main network, not Guest|Check that no VLAN or unbridged switch in the utility cupboard splits the ports|Allow NetPulse through the other laptop's firewall")
@@ -167,6 +173,9 @@ func benchmarksJSON() ([]byte, error) {
 	enum("printer.subnet", "printers", "Printer on your network", 2, "same", "", "Same subnet as your devices",
 		"Whether printers share your network segment.", "A printer on a Guest or separate subnet cannot be discovered.",
 		"Move the printer to the main network|Reconnect the printer to the same Wi-Fi as your computers|Avoid the Guest network")
+	enum("printer.discovery", "printers", "Printer discovery", 2, "announced", "filtered unreachable", "Announces itself on your network",
+		"Whether the printer you pointed NetPulse at is also found automatically.", "Phones and laptops only list printers whose announcements reach them.",
+		"Let devices find the printer|Put the printer and your devices on the same main network, not Guest|Turn off AP isolation and VLAN separation|If it must stay apart, add it by IP address on each computer")
 	enum("printer.ip_drift", "printers", "Printer address stability", 1, "stable", "changed", "Same address as last scan",
 		"Whether a printer's address changed since the last scan.", "Computers that stored the old address will fail to print.",
 		"Pin the printer's address|Add a DHCP reservation for the printer in the router|Remove and re-add the printer on affected computers")
@@ -180,7 +189,7 @@ func benchmarksJSON() ([]byte, error) {
 	num("call.loss", "call_dns", "Call packet loss", "%", "lower", 2, limits(1, 3),
 		"Simulated voice packets that never came back.", "Lost packets are lost words.",
 		"Stop lost audio|Check Wi-Fi signal and cabling|Read the hop table to locate the loss")
-	enum("call.quic", "call_dns", "HTTP/3 (UDP 443)", 1, "open", "", "Open",
+	enum("call.quic", "call_dns", "HTTP/3 (UDP 443)", 1, "open", "slow", "Open",
 		"Whether modern web traffic over UDP 443 gets through.", "If blocked, sites fall back to slower connections.",
 		"Allow UDP port 443|Check router firewall or security software|Ask your provider if they block or throttle UDP")
 	num("dns.latency", "call_dns", "Your DNS response time", "ms", "lower", 1, limits(30, 100, "wireless", 60, 150),
@@ -199,6 +208,9 @@ func benchmarksJSON() ([]byte, error) {
 	num("transit.mtu", "transit_interception", "Path MTU", "bytes", "higher", 2, limits(1492, 1400),
 		"Largest packet that crosses the whole path without being split.", "A black hole here makes some pages or VPNs hang.",
 		"Fix the packet size|Set the router's WAN MTU to the measured value|Enable MSS clamping")
+	num("transit.mtu6", "transit_interception", "IPv6 path MTU", "bytes", "higher", 2, limits(1492, 1280),
+		"The largest IPv6 packet that reaches the internet unbroken.", "A wrong value makes some sites and video calls hang over IPv6.",
+		"Fix the IPv6 packet size|Restart the router|Let the router advertise the right MTU for your connection (1492 for PPPoE)")
 	enum("transit.tls", "transit_interception", "Secure connection check", 3, "clean", "unverified", "Certificates from public authorities",
 		"Whether secure sites present certificates from expected public authorities.", "An unexpected authority means something may be reading your encrypted traffic.",
 		"Find what is intercepting secure traffic|Check for antivirus HTTPS scanning, parental-control or work software|Remove root certificates you do not recognise|Do not enter passwords until resolved")

@@ -130,7 +130,7 @@ func TestLANTester(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.DownMbps < 10 || res.UpMbps < 10 || res.UDPLoss > 50 {
+	if res.DownMbps < 10 || res.UpMbps < 10 || res.UDPLoss > 50 || res.JitterUp > 50 || res.JitterDown > 50 {
 		t.Fatalf("%+v", res)
 	}
 }

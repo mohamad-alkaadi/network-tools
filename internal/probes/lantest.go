@@ -12,10 +12,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/netip"
@@ -36,9 +38,9 @@ const (
 )
 
 const (
-	probeMsg = "NPLT2?"
-	dataMsg  = "NPLT2D"
-	udpCount = 500
+	probeMsg = "NPLT3?"
+	dataMsg  = "NPLT3D"
+	oldProbe = "NPLT2?" // sent only to recognise an older release
 	denied   = "DENIED"
 
 	// Wrong PINs before one address, or the whole listening session, is cut off.
@@ -67,8 +69,15 @@ type PeerResult struct {
 	LocalErrors uint64    `json:"local_errors"`
 	DownMbps    float64   `json:"down_mbps"`
 	UpMbps      float64   `json:"up_mbps"`
-	UDPLoss     float64   `json:"udp_loss_pct"`
+	UDPLoss     float64   `json:"udp_loss_pct"` // worse of the two directions
+	LossDown    float64   `json:"udp_loss_down_pct"`
+	LossUp      float64   `json:"udp_loss_up_pct"`
+	JitterDown  float64   `json:"udp_jitter_down_ms"`
+	JitterUp    float64   `json:"udp_jitter_up_ms"`
 	Error       string    `json:"error,omitempty"`
+	// Isolation is set when no listener was found; IsolationNote explains it.
+	Isolation     string `json:"isolation,omitempty"`
+	IsolationNote string `json:"isolation_note,omitempty"`
 }
 
 type nicInfo struct {
@@ -97,6 +106,7 @@ type Listener struct {
 	totalFailures    int
 	tcp              net.Listener
 	udp              net.PacketConn
+	sessions         map[netip.Addr]*udpStats // UDP streams being received
 	cancel           context.CancelFunc
 	Done             <-chan struct{}
 }
@@ -155,10 +165,9 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(parent, ttl)
-	l := &Listener{TCPPort: tcp.Addr().(*net.TCPAddr).Port, UDPPort: udp.LocalAddr().(*net.UDPAddr).Port, tcp: tcp, udp: udp, cancel: cancel, Done: ctx.Done(), PIN: newPIN(), failures: map[netip.Addr]int{}}
+	l := &Listener{TCPPort: tcp.Addr().(*net.TCPAddr).Port, UDPPort: udp.LocalAddr().(*net.UDPAddr).Port, tcp: tcp, udp: udp, cancel: cancel, Done: ctx.Done(), PIN: newPIN(), failures: map[netip.Addr]int{}, sessions: map[netip.Addr]*udpStats{}}
 	go func() { <-ctx.Done(); tcp.Close(); udp.Close() }()
 
-	var received atomic.Int64
 	name, _ := os.Hostname()
 	go func() {
 		buf := make([]byte, 2048)
@@ -175,8 +184,13 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 				b, _ := json.Marshal(Peer{Name: name, TCPPort: l.TCPPort, UDPPort: l.UDPPort})
 				udp.WriteTo(b, from)
 			case dataMsg:
-				if n >= len(dataMsg)+4 && l.pinMatches(string(buf[len(dataMsg):len(dataMsg)+4])) {
-					received.Add(1)
+				if at, ok := dataStamp(buf[:n], l.PIN); ok {
+					ap, _ := netip.ParseAddrPort(from.String())
+					l.mu.Lock()
+					if st := l.sessions[ap.Addr().Unmap()]; st != nil {
+						st.add(at, time.Now().UnixNano())
+					}
+					l.mu.Unlock()
 				}
 			}
 		}
@@ -196,7 +210,7 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 			case slots <- struct{}{}:
 				go func() {
 					defer func() { c.Close(); <-slots }()
-					l.serve(ctx, c, &received)
+					l.serve(ctx, c)
 				}()
 			default:
 				c.Close()
@@ -207,8 +221,8 @@ func Listen(parent context.Context, udpAddr, tcpAddr string, ttl time.Duration) 
 }
 
 // serve handles one command line, "<command> <ms> <pin>", where command is
-// INFO, RESET, COUNT, DOWN or UP.
-func (l *Listener) serve(ctx context.Context, c net.Conn, received *atomic.Int64) {
+// INFO, DOWN, UP or UDP:<port>.
+func (l *Listener) serve(ctx context.Context, c net.Conn) {
 	// Short until the PIN is verified, so strangers cannot hold the few slots.
 	c.SetDeadline(time.Now().Add(3 * time.Second))
 	// ReadSlice fails once the small buffer fills, so a peer that never sends a
@@ -225,17 +239,39 @@ func (l *Listener) serve(ctx context.Context, c net.Conn, received *atomic.Int64
 		return
 	}
 	c.SetDeadline(time.Now().Add(20 * time.Second))
-	cmd := f[0]
+	cmd, port, _ := strings.Cut(f[0], ":")
 	ms, _ := strconv.Atoi(f[1])
 	d := time.Duration(min(max(ms, 100), 10000)) * time.Millisecond
 	switch cmd {
 	case "INFO":
 		json.NewEncoder(c).Encode(localNIC(ctx))
-	case "RESET":
-		received.Store(0)
-		io.WriteString(c, "OK\n")
-	case "COUNT":
-		fmt.Fprintf(c, "%d\n", received.Load())
+	case "UDP": // both ways at once
+		// Datagrams go only to the address of this PIN-checked TCP connection,
+		// so a forged source cannot aim the stream at someone else.
+		to, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || to == 0 {
+			return
+		}
+		ip := ap.Addr().Unmap()
+		st := &udpStats{}
+		l.mu.Lock()
+		l.sessions[ip] = st
+		l.mu.Unlock()
+		defer func() {
+			l.mu.Lock()
+			delete(l.sessions, ip)
+			l.mu.Unlock()
+		}()
+		if _, err := io.WriteString(c, "GO\n"); err != nil {
+			return
+		}
+		dst := net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, uint16(to)))
+		sent := paceUDP(ctx, l.PIN, d, func(p []byte) error { _, err := l.udp.WriteTo(p, dst); return err })
+		sleep(ctx, udpGrace)
+		l.mu.Lock()
+		rep := udpReport{Sent: sent, Received: st.n, JitterMs: st.jitterMs()}
+		l.mu.Unlock()
+		json.NewEncoder(c).Encode(rep)
 	case "DOWN": // we send
 		c.SetWriteDeadline(time.Now().Add(d))
 		for {
@@ -335,6 +371,165 @@ func ask(ctx context.Context, p Peer, pin, cmd string) (string, error) {
 	return line, err
 }
 
+const (
+	udpMbps   = 50
+	udpSize   = 1200
+	udpHeader = 6 + 4 + 4 + 8 // magic, PIN, sequence, send time
+	udpGrace  = 300 * time.Millisecond
+)
+
+// udpStats counts one direction of a stream.
+type udpStats struct {
+	n               int
+	transit, jitter float64 // ns, smoothed as RFC 3550 does
+}
+
+// add records a datagram. The two clocks need not agree: only changes in the
+// time of flight count.
+func (s *udpStats) add(sent, arrived int64) {
+	t := float64(arrived - sent)
+	if s.n > 0 {
+		s.jitter += (math.Abs(t-s.transit) - s.jitter) / 16
+	}
+	s.transit = t
+	s.n++
+}
+
+func (s *udpStats) jitterMs() float64 { return s.jitter / 1e6 }
+
+type udpReport struct {
+	Sent     int     `json:"sent"`
+	Received int     `json:"received"`
+	JitterMs float64 `json:"jitter_ms"`
+}
+
+// dataStamp returns the send time of a datagram carrying the PIN.
+func dataStamp(b []byte, pin string) (int64, bool) {
+	if len(b) < udpHeader || string(b[:6]) != dataMsg || subtle.ConstantTimeCompare(b[6:10], []byte(pin)) != 1 {
+		return 0, false
+	}
+	return int64(binary.BigEndian.Uint64(b[14:])), true
+}
+
+// paceUDP sends udpMbps of datagrams for d and returns how many left. It
+// catches up after each sleep, so coarse system timers do not lower the rate.
+func paceUDP(ctx context.Context, pin string, d time.Duration, send func([]byte) error) (sent int) {
+	p := make([]byte, udpSize)
+	copy(p, dataMsg+pin)
+	const gap = time.Duration(udpSize * 8 * 1000 / udpMbps) // ns between datagrams
+	start := time.Now()
+	for seq := 0; ctx.Err() == nil; {
+		elapsed := min(time.Since(start), d)
+		for ; seq <= int(elapsed/gap); seq++ {
+			binary.BigEndian.PutUint32(p[10:], uint32(seq))
+			binary.BigEndian.PutUint64(p[14:], uint64(time.Now().UnixNano()))
+			if send(p) == nil {
+				sent++
+			}
+		}
+		if elapsed == d {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return sent
+}
+
+// udpBoth streams datagrams in both directions at once.
+func udpBoth(ctx context.Context, p Peer, pin string, d time.Duration, res *PeerResult) error {
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "udp4", netip.AddrPortFrom(p.Addr, uint16(p.UDPPort)).String())
+	if err != nil {
+		return err
+	}
+	u := conn.(*net.UDPConn)
+	defer u.Close()
+	u.SetReadBuffer(4 << 20)
+	port := u.LocalAddr().(*net.UDPAddr).Port
+	c, err := dialPeer(ctx, p, pin, "UDP:"+strconv.Itoa(port), int(d/time.Millisecond))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	r := bufio.NewReader(io.LimitReader(c, 512))
+	if line, err := r.ReadString('\n'); err != nil || line != "GO\n" {
+		return errors.New("the other laptop refused the datagram test")
+	}
+	var got udpStats
+	done := make(chan struct{})
+	u.SetReadDeadline(time.Now().Add(d + 2*udpGrace))
+	go func() {
+		defer close(done)
+		buf := make([]byte, 2048)
+		for {
+			n, err := u.Read(buf)
+			if err != nil {
+				return
+			}
+			if at, ok := dataStamp(buf[:n], pin); ok {
+				got.add(at, time.Now().UnixNano())
+			}
+		}
+	}()
+	sent := paceUDP(ctx, pin, d, func(b []byte) error { _, err := u.Write(b); return err })
+	<-done
+	line, err := r.ReadString('\n')
+	var far udpReport
+	if err != nil || json.Unmarshal([]byte(line), &far) != nil {
+		return errors.New("the other laptop did not report the datagram test")
+	}
+	loss := func(received, sent int) float64 {
+		if sent <= 0 {
+			return 100
+		}
+		return max(0, 100*float64(sent-received)/float64(sent))
+	}
+	res.LossUp, res.JitterUp = loss(far.Received, sent), far.JitterMs
+	res.LossDown, res.JitterDown = loss(got.n, far.Sent), got.jitterMs()
+	res.UDPLoss = max(res.LossUp, res.LossDown)
+	return nil
+}
+
+// tcpDown counts what the other laptop sends for each.
+func tcpDown(ctx context.Context, p Peer, pin string, each time.Duration) (float64, error) {
+	c, err := dialPeer(ctx, p, pin, "DOWN", int(each/time.Millisecond))
+	if err != nil {
+		return 0, err
+	}
+	defer c.Close()
+	var n atomic.Int64
+	buf := buffers.Get().(*[]byte)
+	defer buffers.Put(buf)
+	start := time.Now()
+	c.SetReadDeadline(start.Add(each + 3*time.Second))
+	io.CopyBuffer(counter{&n}, c, *buf)
+	return float64(n.Load()) * 8 / time.Since(start).Seconds() / 1e6, nil
+}
+
+// tcpUp sends for each and asks the other laptop how much arrived.
+func tcpUp(ctx context.Context, p Peer, pin string, each time.Duration) (float64, error) {
+	c, err := dialPeer(ctx, p, pin, "UP", int(each/time.Millisecond))
+	if err != nil {
+		return 0, err
+	}
+	defer c.Close()
+	start := time.Now()
+	c.SetWriteDeadline(start.Add(each))
+	for {
+		if _, err := c.Write(noise()); err != nil {
+			break
+		}
+	}
+	c.(*net.TCPConn).CloseWrite()
+	c.SetReadDeadline(time.Now().Add(8 * time.Second))
+	reply, err := bufio.NewReader(io.LimitReader(c, 64)).ReadString('\n')
+	got, convErr := strconv.ParseInt(strings.TrimSpace(reply), 10, 64)
+	if err != nil || convErr != nil {
+		return 0, errors.New("the other laptop did not confirm the upload")
+	}
+	return float64(got) * 8 / time.Since(start).Seconds() / 1e6, nil
+}
+
 func runPeerTest(ctx context.Context, p Peer, pin string, each time.Duration) (PeerResult, error) {
 	res := PeerResult{Time: time.Now(), Found: true, Peer: p}
 	before := localNIC(ctx)
@@ -349,61 +544,24 @@ func runPeerTest(ctx context.Context, p Peer, pin string, each time.Duration) (P
 	}
 	json.Unmarshal([]byte(line), &remote)
 	res.Peer.LinkMbps = remote.Link
-	ms := int(each / time.Millisecond)
 
-	// Receive.
-	c, err := dialPeer(ctx, p, pin, "DOWN", ms)
-	if err != nil {
+	// Both directions at once, so a half-duplex link shows itself.
+	var wg sync.WaitGroup
+	var upErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		res.UpMbps, upErr = tcpUp(ctx, p, pin, each)
+	}()
+	res.DownMbps, err = tcpDown(ctx, p, pin, each)
+	wg.Wait()
+	if err = errors.Join(err, upErr); err != nil {
 		return res, err
 	}
-	var n atomic.Int64
-	buf := buffers.Get().(*[]byte)
-	start := time.Now()
-	c.SetReadDeadline(start.Add(each + 3*time.Second))
-	io.CopyBuffer(counter{&n}, c, *buf)
-	res.DownMbps = float64(n.Load()) * 8 / time.Since(start).Seconds() / 1e6
-	c.Close()
 
-	// Send.
-	c, err = dialPeer(ctx, p, pin, "UP", ms)
-	if err != nil {
-		buffers.Put(buf)
-		return res, err
-	}
-	defer c.Close()
-	start = time.Now()
-	c.SetWriteDeadline(start.Add(each))
-	for {
-		if _, err := c.Write(noise()); err != nil {
-			break
-		}
-	}
-	buffers.Put(buf)
-	c.(*net.TCPConn).CloseWrite()
-	c.SetReadDeadline(time.Now().Add(8 * time.Second))
-	reply, err := bufio.NewReader(io.LimitReader(c, 64)).ReadString('\n')
-	got, convErr := strconv.ParseInt(strings.TrimSpace(reply), 10, 64)
-	if err != nil || convErr != nil {
-		return res, errors.New("the other laptop did not confirm the upload")
-	}
-	res.UpMbps = float64(got) * 8 / time.Since(start).Seconds() / 1e6
-
-	// Datagram loss.
-	if _, err := ask(ctx, p, pin, "RESET"); err == nil && p.UDPPort > 0 {
-		u, err := net.Dial("udp4", netip.AddrPortFrom(p.Addr, uint16(p.UDPPort)).String())
-		if err == nil {
-			pkt := make([]byte, 1200)
-			copy(pkt, dataMsg+pin)
-			for range udpCount {
-				u.Write(pkt)
-				time.Sleep(time.Millisecond)
-			}
-			u.Close()
-			time.Sleep(200 * time.Millisecond)
-			if line, err := ask(ctx, p, pin, "COUNT"); err == nil {
-				got, _ := strconv.Atoi(strings.TrimSpace(line))
-				res.UDPLoss = max(0, 100*float64(udpCount-got)/udpCount)
-			}
+	if p.UDPPort > 0 {
+		if err := udpBoth(ctx, p, pin, each, &res); err != nil {
+			return res, err
 		}
 	}
 	after := localNIC(ctx)
@@ -417,16 +575,89 @@ func runPeerTest(ctx context.Context, p Peer, pin string, each time.Duration) (P
 	return res, nil
 }
 
-// TestWallPort finds a listener and measures the path to it.
-func TestWallPort(ctx context.Context, pin string) PeerResult {
-	peers, err := Discover(ctx, 3*time.Second)
-	if err != nil || len(peers) == 0 {
-		r := PeerResult{Time: time.Now(), LocalLink: localNIC(ctx).Link,
-			Error: "No listening laptop was found. If both are online, something is separating them: AP/client isolation, a Guest network, a VLAN, or an unbridged switch."}
-		if err != nil {
-			r.Error = err.Error()
+// isolationFacts is what can be learned about a laptop that was not discovered.
+type isolationFacts struct {
+	gateway   bool // this laptop reaches its router
+	peer      netip.Addr
+	prefix    netip.Prefix // this laptop's subnet
+	ping, arp bool
+}
+
+// diagnoseIsolation names what separates the two laptops; an empty token means
+// nothing can be concluded.
+func diagnoseIsolation(f isolationFacts) (token, note string) {
+	switch {
+	case !f.gateway:
+		return "", "This laptop cannot reach the router either, so fix its own connection first."
+	case !f.peer.IsValid():
+		return "suspected", "This laptop reaches the router but cannot find the other one. To confirm what separates them, type the address shown on the listening laptop and test again."
+	case f.ping:
+		return "filtered", "The other laptop answers directly, so the wiring is not isolating them. Its firewall, or broadcast filtering, is blocking the test."
+	case !f.prefix.Contains(f.peer):
+		return "subnet", "Confirmed: the other laptop is on a different network (another subnet, VLAN or Guest network) from this one."
+	case f.arp:
+		return "firewall", "The other laptop is on this network segment but refuses connections: allow NetPulse through its firewall."
+	}
+	return "isolated", "Confirmed: this laptop reaches the router, but the other one does not even answer at the network level. Switch port isolation, a VLAN or AP client isolation separates these two ports."
+}
+
+// gatewayReachable reports whether this computer's router or the internet answers.
+func gatewayReachable(ctx context.Context) bool {
+	if gw, err := platform.Gateway(ctx); err == nil {
+		if rep, err := platform.Ping(ctx, gw, platform.PingOptions{}); err == nil && rep.OK {
+			return true
 		}
-		return r
+	}
+	return reachable(ctx, "1.1.1.1:443")
+}
+
+// Station describes this computer to the person setting up the other one.
+func Station(ctx context.Context) (address string, reachesRouter bool) {
+	if f, err := platform.ActiveInterface(); err == nil {
+		address = f.IP
+	}
+	return address, gatewayReachable(ctx)
+}
+
+// investigate explains a failed discovery.
+func investigate(ctx context.Context, peer netip.Addr) (string, string) {
+	f := isolationFacts{gateway: gatewayReachable(ctx), peer: peer}
+	if i, err := platform.ActiveInterface(); err == nil {
+		f.prefix = i.Prefix
+	}
+	if peer.IsValid() {
+		if rep, err := platform.Ping(ctx, peer, platform.PingOptions{}); err == nil && rep.OK {
+			f.ping = true
+		}
+		arp, _ := platform.ARPTable(ctx)
+		for _, n := range arp {
+			f.arp = f.arp || n.IP == peer.String()
+		}
+	}
+	return diagnoseIsolation(f)
+}
+
+// TestWallPort finds a listener and measures the path to it. peer is the
+// address shown on the listening laptop, if the user typed it.
+func TestWallPort(ctx context.Context, pin string, peer netip.Addr) PeerResult {
+	none := PeerResult{Time: time.Now(), LocalLink: localNIC(ctx).Link}
+	peers, err := Discover(ctx, 3*time.Second)
+	if err != nil {
+		none.Error = err.Error()
+		return none
+	}
+	// Broadcasts may be filtered where a direct connection is not.
+	if len(peers) == 0 && peer.IsValid() && portOpen(ctx, peer, LANTCPPort) {
+		peers = []Peer{{Name: "Other laptop", Addr: peer, TCPPort: LANTCPPort, UDPPort: LANUDPPort}}
+	}
+	if len(peers) == 0 {
+		if olderListener(ctx, peer) {
+			none.Error = "The other laptop runs an older NetPulse. Both laptops must run the same release."
+			return none
+		}
+		none.Isolation, none.IsolationNote = investigate(ctx, peer)
+		none.Error = "No listening laptop was found. " + none.IsolationNote
+		return none
 	}
 	// Several laptops may be listening; the PIN picks the one meant.
 	var res PeerResult
@@ -439,4 +670,24 @@ func TestWallPort(ctx context.Context, pin string) PeerResult {
 		res.Error = err.Error()
 	}
 	return res
+}
+
+// olderListener reports whether a previous release answers discovery.
+func olderListener(ctx context.Context, peer netip.Addr) bool {
+	var lc net.ListenConfig
+	c, err := lc.ListenPacket(ctx, "udp4", ":0")
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	targets := []netip.Addr{netip.AddrFrom4([4]byte{255, 255, 255, 255})}
+	if peer.IsValid() {
+		targets = append(targets, peer)
+	}
+	for _, t := range targets {
+		c.WriteTo([]byte(oldProbe), net.UDPAddrFromAddrPort(netip.AddrPortFrom(t, LANUDPPort)))
+	}
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	n, from, err := c.ReadFrom(make([]byte, 1024))
+	return err == nil && n > 0 && localPeer(from)
 }

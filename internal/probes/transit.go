@@ -3,6 +3,7 @@ package probes
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -39,45 +40,50 @@ func publicIssuer(org string) bool {
 	return slices.ContainsFunc(publicCAs, func(c string) bool { return strings.Contains(org, c) })
 }
 
-func checkTLS(ctx context.Context, host string) (issuer string, clean bool, err error) {
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second}, Config: &tls.Config{ServerName: host}}
-	c, err := d.DialContext(ctx, "tcp", host+":443")
+// Results of checking a site's certificate chain.
+const (
+	certPublic    = "public authority"
+	certLocal     = "UNEXPECTED: trusted only by this computer (proxy certificate)"
+	certUntrusted = "UNEXPECTED: not trusted by this computer"
+)
+
+// classifyRoot judges a chain the system store accepted by who signed its root.
+func classifyRoot(org string) string {
+	if publicIssuer(org) {
+		return certPublic
+	}
+	return certLocal
+}
+
+// checkTLS verifies the chain of addr against roots, the operating system's
+// certificate store. A proxy that reads HTTPS must add its own root to that
+// store, so an accepted chain is also checked for a public signer.
+func checkTLS(ctx context.Context, addr, name string, roots *x509.CertPool) (issuer, result string, err error) {
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second}, Config: &tls.Config{ServerName: name, RootCAs: roots}}
+	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		var ce *tls.CertificateVerificationError
 		if errors.As(err, &ce) && len(ce.UnverifiedCertificates) > 0 {
-			return strings.Join(ce.UnverifiedCertificates[0].Issuer.Organization, ", "), false, nil
+			return strings.Join(ce.UnverifiedCertificates[0].Issuer.Organization, ", "), certUntrusted, nil
 		}
-		return "", false, err
+		return "", "", err
 	}
 	defer c.Close()
 	chains := c.(*tls.Conn).ConnectionState().VerifiedChains
 	if len(chains) == 0 {
-		return "", false, errors.New("no verified chain")
+		return "", "", errors.New("no verified chain")
 	}
 	root := chains[0][len(chains[0])-1]
 	issuer = strings.Join(root.Subject.Organization, ", ")
 	if issuer == "" {
 		issuer = root.Subject.CommonName
 	}
-	return issuer, publicIssuer(issuer), nil
+	return issuer, classifyRoot(issuer), nil
 }
 
-// pathMTU finds the largest unfragmented packet with binary search.
-func pathMTU(ctx context.Context, dst netip.Addr) (int, bool) {
-	fits := func(size int) bool {
-		for range 2 {
-			r, err := platform.Ping(ctx, dst, platform.PingOptions{Size: size, DontFragment: true})
-			if err != nil || r.TooBig {
-				return false
-			}
-			if r.OK {
-				return true
-			}
-		}
-		return false
-	}
-	const header = 28 // IPv4 + ICMP
-	lo, hi := 1172, 1472
+// mtuSearch finds the largest ping payload between lo and hi that fits, and
+// returns it with the headers added.
+func mtuSearch(fits func(int) bool, lo, hi, header int) (int, bool) {
 	if fits(hi) {
 		return hi + header, true
 	}
@@ -93,6 +99,66 @@ func pathMTU(ctx context.Context, dst netip.Addr) (int, bool) {
 		}
 	}
 	return lo + header, true
+}
+
+// pathMTU finds the largest unfragmented packet to dst.
+func pathMTU(ctx context.Context, dst netip.Addr) (int, bool) {
+	fits := func(size int) bool {
+		for range 2 {
+			r, err := platform.Ping(ctx, dst, platform.PingOptions{Size: size, DontFragment: true})
+			if err != nil || r.TooBig {
+				return false
+			}
+			if r.OK {
+				return true
+			}
+		}
+		return false
+	}
+	if dst.Is6() {
+		return mtuSearch(fits, 1232, 1452, 48) // IPv6 + ICMPv6 headers; 1280 is the minimum
+	}
+	return mtuSearch(fits, 1172, 1472, 28)
+}
+
+var internet6 = netip.MustParseAddr("2606:4700:4700::1111")
+
+// zone6 labels an IPv6 hop; own is the prefix the provider gave this home.
+func zone6(ip netip.Addr, own netip.Prefix) string {
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || own.Contains(ip) {
+		return "Home"
+	}
+	return "Beyond your home"
+}
+
+// checkIPv6 traces the IPv6 route and measures its largest packet.
+func (r *run) checkIPv6(ctx context.Context, s *model.Section) {
+	var own netip.Prefix
+	if a, err := netip.ParseAddr(r.env.PublicIP6); err == nil {
+		own, _ = a.Prefix(56)
+	}
+	route := model.Table{Title: "IPv6 route", Columns: []string{"Hop", "IP", "Zone"}}
+	answered := 0
+	for _, h := range traceroute(ctx, internet6) {
+		row := []string{fmt.Sprint(h.TTL), "no reply", "-"}
+		if h.IP.IsValid() {
+			answered++
+			row[1], row[2] = h.IP.String(), zone6(h.IP, own)
+		}
+		route.Rows = append(route.Rows, row)
+	}
+	if answered > 0 {
+		s.Tables = append(s.Tables, route)
+	} else {
+		s.Skip("Routers on the IPv6 path do not answer, so it could not be traced.")
+	}
+	if !platform.IPv6MTUSupported {
+		s.Skip("The IPv6 path MTU is not measured on Windows: its ping cannot forbid IPv6 fragmentation.")
+	} else if mtu, ok := pathMTU(ctx, internet6); ok {
+		s.Add("transit.mtu6", float64(mtu), fmt.Sprintf("%d bytes", mtu))
+	} else {
+		s.Skip("The IPv6 path MTU could not be measured.")
+	}
 }
 
 var stableNames = []string{"one.one.one.one", "dns.google", "dns.quad9.net"}
@@ -180,6 +246,7 @@ func transitProbe(ctx context.Context, r *run) (s model.Section) {
 		v6, _ := tcpRTT(ctx, netip.MustParseAddrPort("[2606:4700:4700::1111]:443"))
 		v4, _ := tcpRTT(ctx, netip.AddrPortFrom(internetA, 443))
 		s.AddToken("transit.ipv6", "working", "Working")
+		r.checkIPv6(ctx, &s)
 		s.Tables = append(s.Tables, model.Table{Title: "Dual stack", Columns: []string{"Protocol", "Address", "Connect ms"},
 			Rows: [][]string{{"IPv4", r.env.PublicIP, fmt.Sprintf("%.1f", v4)}, {"IPv6", a.String(), fmt.Sprintf("%.1f", v6)}}})
 	case globalV6():
@@ -196,20 +263,22 @@ func transitProbe(ctx context.Context, r *run) (s model.Section) {
 
 	certs := model.Table{Title: "Secure connection certificates", Columns: []string{"Site", "Root authority", "Result"}}
 	token := "unverified"
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		roots = nil // the verifier then uses the system's own store anyway
+	}
 	for _, host := range []string{"cloudflare.com", "google.com", "github.com"} {
-		issuer, clean, err := checkTLS(ctx, host)
+		issuer, result, err := checkTLS(ctx, host+":443", host, roots)
 		switch {
 		case err != nil:
 			certs.Rows = append(certs.Rows, []string{host, "-", "could not connect"})
-		case clean:
-			certs.Rows = append(certs.Rows, []string{host, issuer, "public authority"})
-			if token == "unverified" {
-				token = "clean"
-			}
-		default:
-			certs.Rows = append(certs.Rows, []string{host, issuer, "UNEXPECTED"})
+			continue
+		case result != certPublic:
 			token = "intercepted"
+		case token == "unverified":
+			token = "clean"
 		}
+		certs.Rows = append(certs.Rows, []string{host, issuer, result})
 	}
 	s.AddToken("transit.tls", token, map[string]string{"clean": "Genuine", "unverified": "Not verified", "intercepted": "Intercepted"}[token])
 	s.Tables = append(s.Tables, certs)

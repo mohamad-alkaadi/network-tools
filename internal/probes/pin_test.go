@@ -1,7 +1,10 @@
 package probes
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -50,8 +53,7 @@ func TestInvalidPINIsRejected(t *testing.T) {
 		"wrong PIN, INFO": func(l *Listener) string { return "INFO 0 " + wrongPIN(l) },
 		"download":        func(l *Listener) string { return "DOWN 100 " + wrongPIN(l) },
 		"upload":          func(l *Listener) string { return "UP 100 " + wrongPIN(l) },
-		"reset":           func(l *Listener) string { return "RESET 0 " + wrongPIN(l) },
-		"count":           func(l *Listener) string { return "COUNT 0 " + wrongPIN(l) },
+		"datagrams":       func(l *Listener) string { return "UDP:9999 100 " + wrongPIN(l) },
 		"short PIN":       func(l *Listener) string { return "INFO 0 " + l.PIN[:3] },
 		"long PIN":        func(l *Listener) string { return "INFO 0 " + l.PIN + "0" },
 	} {
@@ -83,13 +85,25 @@ func TestDiscoveryRevealsNoCounters(t *testing.T) {
 	if strings.Contains(reply, "link_mbps") || strings.Contains(reply, "errors") || strings.Contains(reply, "pin") {
 		t.Errorf("discovery reply %s", reply)
 	}
-	// Loss-test datagrams only count with the PIN.
-	io.WriteString(u, dataMsg+wrongPIN(l))
+	// Datagrams only count with the PIN.
+	c, err := net.Dial("tcp4", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(l.TCPPort)).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(c, "UDP:%d 100 %s\n", u.LocalAddr().(*net.UDPAddr).Port, l.PIN)
+	r := bufio.NewReader(c)
+	if line, err := r.ReadString('\n'); err != nil || line != "GO\n" {
+		t.Fatal(line, err)
+	}
+	pad := strings.Repeat("\x00", udpHeader-len(dataMsg)-4)
+	io.WriteString(u, dataMsg+wrongPIN(l)+pad)
 	io.WriteString(u, dataMsg)
-	io.WriteString(u, dataMsg+l.PIN)
-	time.Sleep(100 * time.Millisecond)
-	if got := send(t, l, "COUNT 0 "+l.PIN); got != "1\n" {
-		t.Errorf("counted %q, want only the datagram with the PIN", got)
+	io.WriteString(u, dataMsg+l.PIN+pad)
+	var rep udpReport
+	if err := json.NewDecoder(r).Decode(&rep); err != nil || rep.Received != 1 || rep.Sent == 0 {
+		t.Errorf("%+v %v, want only the datagram with the PIN counted", rep, err)
 	}
 }
 

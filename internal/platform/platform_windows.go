@@ -118,3 +118,6 @@ func Privileged() bool {
 	f.Close()
 	return true
 }
+
+// IPv6MTUSupported reports whether ping can forbid IPv6 fragmentation.
+const IPv6MTUSupported = false

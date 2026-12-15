@@ -53,10 +53,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": report.Version, "scanning": s.scanning.Load(), "loopback": loopback(r), "lan_scan": s.cfg.LANScan}
 	out["databases"], out["updating"] = tables.Status(), s.updating.Load()
 	s.mu.Lock()
+	out["printer_target"] = s.printer
 	out["medium"], out["peer"], out["watchdog"], out["listening"] = s.medium, s.peer, s.watchOff != nil, s.listener != nil
 	out["listen_locked"] = s.locked
 	if s.listener != nil {
 		out["listen_pin"] = s.listener.PIN // only paired devices reach this
+		out["listen_addr"], out["listen_router"] = s.address, s.router
 	}
 	s.mu.Unlock()
 	// Only this computer may see the pairing link.
@@ -332,8 +334,14 @@ func (s *Server) lanListen(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	var address string
+	var router bool
+	if in.On {
+		address, router = probes.Station(r.Context())
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.address, s.router = address, router
 	if s.listener != nil && !in.On {
 		s.listener.Close()
 		s.listener = nil
@@ -376,7 +384,8 @@ func (s *Server) exclusive(w http.ResponseWriter, fn func()) {
 
 func (s *Server) lanTest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		PIN string `json:"pin"`
+		PIN  string `json:"pin"`
+		Peer string `json:"peer_ip"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -385,8 +394,16 @@ func (s *Server) lanTest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "enter the 4-digit PIN shown on the listening laptop", http.StatusBadRequest)
 		return
 	}
+	var peer netip.Addr
+	if v := strings.TrimSpace(in.Peer); v != "" {
+		var err error
+		if peer, err = netip.ParseAddr(v); err != nil || !peer.Is4() || !peer.IsPrivate() {
+			http.Error(w, "enter the private address shown on the listening laptop, such as 192.168.1.40", http.StatusBadRequest)
+			return
+		}
+	}
 	s.exclusive(w, func() {
-		res := probes.TestWallPort(r.Context(), in.PIN)
+		res := probes.TestWallPort(r.Context(), in.PIN, peer)
 		s.savePeer(res)
 		if _, err := s.Scan(r.Context(), []string{"cable"}); err != nil {
 			s.fail(w, err)
@@ -407,22 +424,48 @@ func (s *Server) hog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// settings saves the choices given; a field left out is not changed.
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Medium string `json:"medium"`
+		Medium  *string `json:"medium"`
+		Printer *string `json:"printer_target"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if !slices.Contains(mediums, in.Medium) {
+	if in.Medium != nil && !slices.Contains(mediums, *in.Medium) {
 		http.Error(w, "unknown connection type", http.StatusBadRequest)
 		return
 	}
+	var printer string
+	if in.Printer != nil {
+		p, err := probes.ParsePrinterTarget(*in.Printer)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if p.IsValid() {
+			printer = p.String()
+			if p.IsSingleIP() {
+				printer = p.Addr().String()
+			}
+		}
+	}
 	s.mu.Lock()
-	s.medium = in.Medium
+	if in.Medium != nil {
+		s.medium = *in.Medium
+	}
+	if in.Printer != nil {
+		s.printer = printer
+	}
 	s.mu.Unlock()
-	s.save(keyMedium, in.Medium)
-	writeJSON(w, in)
+	if in.Medium != nil {
+		s.save(keyMedium, *in.Medium)
+	}
+	if in.Printer != nil {
+		s.save(keyPrinter, printer)
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // updateDatabases downloads new lookup tables. It writes files and contacts

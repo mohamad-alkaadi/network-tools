@@ -81,6 +81,15 @@ func WiFi(ctx context.Context, iface string) (WiFiInfo, error) {
 func pingCommand(host netip.Addr, o PingOptions) (string, []string) {
 	name, a := "ping", []string{"-n", "-c", "1"}
 	if host.Is6() {
+		if o.TTL > 0 {
+			a = append(a, "-h", strconv.Itoa(o.TTL))
+		}
+		if o.DontFragment {
+			a = append(a, "-m", "-D")
+		}
+		if o.Size > 0 {
+			a = append(a, "-s", strconv.Itoa(o.Size))
+		}
 		return "ping6", append(a, host.String())
 	}
 	a = append(a, "-W", "1000")
@@ -104,3 +113,6 @@ func OpenBrowser(url string) error {
 
 // Privileged reports whether the process runs as root.
 func Privileged() bool { return os.Geteuid() == 0 }
+
+// IPv6MTUSupported reports whether ping can forbid IPv6 fragmentation.
+const IPv6MTUSupported = true

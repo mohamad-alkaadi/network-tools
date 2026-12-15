@@ -1,6 +1,29 @@
 {
  "version": "1.2",
  "metrics": {
+  "cable.isolation": {
+   "section": "cable",
+   "label": "Path between the laptops",
+   "direction": "enum",
+   "weight": 3,
+   "good_values": [
+    "none"
+   ],
+   "fair_values": [
+    "suspected",
+    "filtered",
+    "firewall"
+   ],
+   "normal": "The two laptops reach each other",
+   "what": "What stands between two laptops that are both on your network.",
+   "why": "Isolation stops printing, file sharing and casting.",
+   "fix_title": "Remove the isolation",
+   "improve": [
+    "Turn off AP or port isolation in the router or switch",
+    "Put both ports in the same VLAN and off the Guest network",
+    "Allow NetPulse through the other laptop's firewall"
+   ]
+  },
   "cable.link_speed": {
    "section": "cable",
    "label": "Wired link speed",
@@ -118,6 +141,30 @@
     "Re-terminate the wall jacks"
    ]
   },
+  "cable.udp_jitter": {
+   "section": "cable",
+   "label": "Wall port jitter",
+   "unit": "ms",
+   "direction": "lower",
+   "weight": 1,
+   "thresholds": {
+    "default": {
+     "good": [
+      2
+     ],
+     "fair": [
+      10
+     ]
+    }
+   },
+   "what": "Variation in datagram timing between the two laptops.",
+   "why": "A healthy wired run delivers very evenly.",
+   "fix_title": "Steady the wired link",
+   "improve": [
+    "Replace patch cables",
+    "Bypass old switches or powerline adapters"
+   ]
+  },
   "cable.udp_loss": {
    "section": "cable",
    "label": "Wall port packet loss",
@@ -222,6 +269,9 @@
    "weight": 1,
    "good_values": [
     "open"
+   ],
+   "fair_values": [
+    "slow"
    ],
    "normal": "Open",
    "what": "Whether modern web traffic over UDP 443 gets through.",
@@ -641,6 +691,28 @@
    "improve": [
     "Switch extra routers to access-point mode",
     "Disable DHCP on every box except your main router"
+   ]
+  },
+  "printer.discovery": {
+   "section": "printers",
+   "label": "Printer discovery",
+   "direction": "enum",
+   "weight": 2,
+   "good_values": [
+    "announced"
+   ],
+   "fair_values": [
+    "filtered",
+    "unreachable"
+   ],
+   "normal": "Announces itself on your network",
+   "what": "Whether the printer you pointed NetPulse at is also found automatically.",
+   "why": "Phones and laptops only list printers whose announcements reach them.",
+   "fix_title": "Let devices find the printer",
+   "improve": [
+    "Put the printer and your devices on the same main network, not Guest",
+    "Turn off AP isolation and VLAN separation",
+    "If it must stay apart, add it by IP address on each computer"
    ]
   },
   "printer.ip_drift": {
@@ -1114,6 +1186,30 @@
    "improve": [
     "Set the router's WAN MTU to the measured value",
     "Enable MSS clamping"
+   ]
+  },
+  "transit.mtu6": {
+   "section": "transit_interception",
+   "label": "IPv6 path MTU",
+   "unit": "bytes",
+   "direction": "higher",
+   "weight": 2,
+   "thresholds": {
+    "default": {
+     "good": [
+      1492
+     ],
+     "fair": [
+      1280
+     ]
+    }
+   },
+   "what": "The largest IPv6 packet that reaches the internet unbroken.",
+   "why": "A wrong value makes some sites and video calls hang over IPv6.",
+   "fix_title": "Fix the IPv6 packet size",
+   "improve": [
+    "Restart the router",
+    "Let the router advertise the right MTU for your connection (1492 for PPPoE)"
    ]
   },
   "transit.proxy": {

@@ -54,7 +54,7 @@ func (s *Server) scan(ctx context.Context, keys []string) (*model.Scan, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	o := probes.Options{LANScan: s.cfg.LANScan, Medium: s.medium, Previous: previous, Timeline: &timeline, Speeds: speeds, Peer: s.peer,
+	o := probes.Options{LANScan: s.cfg.LANScan, Medium: s.medium, PrinterTarget: s.printer, Previous: previous, Timeline: &timeline, Speeds: speeds, Peer: s.peer,
 		Progress: func(k string, done, total int) {
 			s.events.send(event{Type: "progress", Section: k, Done: done, Total: total})
 		}}

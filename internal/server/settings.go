@@ -13,6 +13,7 @@ const (
 	keyMedium   = "medium"
 	keyPeer     = "peer"
 	keyWatchdog = "watchdog"
+	keyPrinter  = "printer_target"
 )
 
 var mediums = []string{"", "fiber", "coax", "dsl", "wireless"}
@@ -36,6 +37,11 @@ func (s *Server) save(key, value string) {
 func (s *Server) restore() {
 	if v := s.load(keyMedium); slices.Contains(mediums, v) {
 		s.medium = v
+	}
+	if v := s.load(keyPrinter); v != "" {
+		if _, err := probes.ParsePrinterTarget(v); err == nil {
+			s.printer = v
+		}
 	}
 	if v := s.load(keyPeer); v != "" {
 		var p probes.PeerResult

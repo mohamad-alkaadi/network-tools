@@ -33,7 +33,9 @@ type Options struct {
 	Timeline *model.Timeline // watchdog history, nil if unreadable
 	Speeds   []model.DeviceSpeed
 	Peer     *PeerResult
-	Progress func(section string, done, total int)
+	// PrinterTarget is a printer address or subnet entered by the user.
+	PrinterTarget string
+	Progress      func(section string, done, total int)
 }
 
 // run is the state shared by the probes of one scan.

@@ -41,3 +41,27 @@ func TestCorruptSettingsAreIgnored(t *testing.T) {
 		t.Fatalf("medium %q peer %+v", again.medium, again.peer)
 	}
 }
+
+func TestNewInputsAreValidated(t *testing.T) {
+	s := newServer(t)
+	for _, c := range []struct {
+		url, body string
+		code      int
+	}{
+		{"/api/settings", `{"printer_target":"192.168.2.40"}`, 200},
+		{"/api/settings", `{"printer_target":"8.8.8.8"}`, 400},
+		{"/api/settings", `{"printer_target":"10.0.0.0/8"}`, 400},
+		{"/api/settings", `{"medium":"fiber"}`, 200},
+		{"/api/lan/test", `{"pin":"1234","peer_ip":"8.8.8.8"}`, 400},
+		{"/api/lan/test", `{"pin":"1234","peer_ip":"host; rm"}`, 400},
+	} {
+		if w := do(s, req{method: "POST", url: c.url, body: c.body, header: post}); w.Code != c.code {
+			t.Errorf("%s %s: %d %s", c.url, c.body, w.Code, w.Body)
+		}
+	}
+	// Saving one choice must not clear another.
+	again := New(t.Context(), s.store, s.cfg)
+	if again.printer != "192.168.2.40" || again.medium != "fiber" {
+		t.Fatalf("printer %q medium %q", again.printer, again.medium)
+	}
+}

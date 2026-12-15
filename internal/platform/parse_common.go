@@ -28,7 +28,7 @@ func parsePing(out, target string) PingReply {
 			break // statistics follow
 		}
 		if strings.Contains(low, "message too long") || strings.Contains(low, "frag needed") ||
-			strings.Contains(low, "fragment") || strings.Contains(low, "fragmentiert") {
+			strings.Contains(low, "fragment") || strings.Contains(low, "fragmentiert") || strings.Contains(low, "too big") {
 			return PingReply{TooBig: true}
 		}
 		if strings.Contains(low, "unreachable") || strings.Contains(low, "nicht erreichbar") ||
@@ -43,6 +43,9 @@ func parsePing(out, target string) PingReply {
 			break
 		}
 		ip := rePingIP.FindString(l)
+		if !strings.HasSuffix(ip, "::") {
+			ip = strings.TrimSuffix(ip, ":") // the punctuation after an IPv6 address
+		}
 		from, err := netip.ParseAddr(ip)
 		if err != nil {
 			continue

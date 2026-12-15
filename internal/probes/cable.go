@@ -109,6 +109,9 @@ func dhcpServerID(b []byte, xid uint32) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
+var isolationWords = map[string]string{"suspected": "Suspected", "filtered": "Broadcasts filtered", "firewall": "Firewall",
+	"subnet": "Different network", "isolated": "Isolated ports"}
+
 func cableProbe(ctx context.Context, r *run) (s model.Section) {
 	rows := [][]string{{"Interface", r.iface.Name}, {"Connection", r.env.LinkType}}
 	if r.iface.Name != "" && !r.wifi {
@@ -148,12 +151,17 @@ func cableProbe(ctx context.Context, r *run) (s model.Section) {
 		if !p.Found {
 			s.AddToken("cable.peer", "missing", "Not found")
 			s.Notes = append(s.Notes, p.Error)
+			if shown := isolationWords[p.Isolation]; shown != "" {
+				s.AddToken("cable.isolation", p.Isolation, shown)
+			}
 		} else {
 			s.AddToken("cable.peer", "found", p.Peer.Name)
 			if p.Error == "" {
 				s.Add("cable.throughput_down", p.DownMbps, fmt.Sprintf("%.0f Mbps", p.DownMbps))
 				s.Add("cable.throughput_up", p.UpMbps, fmt.Sprintf("%.0f Mbps", p.UpMbps))
 				s.Add("cable.udp_loss", p.UDPLoss, fmt.Sprintf("%.1f%%", p.UDPLoss))
+				jitter := max(p.JitterDown, p.JitterUp)
+				s.Add("cable.udp_jitter", jitter, fmt.Sprintf("%.1f ms", jitter))
 			} else {
 				s.Notes = append(s.Notes, p.Error)
 			}
@@ -163,7 +171,8 @@ func cableProbe(ctx context.Context, r *run) (s model.Section) {
 						{"Negotiated speed (Mbps)", fmt.Sprint(p.LocalLink), fmt.Sprint(p.Peer.LinkMbps)},
 						{"New NIC errors during test", fmt.Sprint(p.LocalErrors), fmt.Sprint(p.PeerErrors)},
 						{"Throughput received (Mbps)", fmt.Sprintf("%.0f", p.DownMbps), fmt.Sprintf("%.0f", p.UpMbps)},
-						{"Datagram loss", fmt.Sprintf("%.1f%%", p.UDPLoss), ""},
+						{"Datagram loss at 50 Mbps", fmt.Sprintf("%.1f%%", p.LossDown), fmt.Sprintf("%.1f%%", p.LossUp)},
+						{"Datagram jitter (ms)", fmt.Sprintf("%.1f", p.JitterDown), fmt.Sprintf("%.1f", p.JitterUp)},
 					}})
 			}
 		}

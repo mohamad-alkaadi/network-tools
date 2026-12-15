@@ -43,6 +43,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	medium   string
+	printer  string // printer address or subnet to probe
+	address  string // this computer's address, shown while listening
+	router   bool   // whether the router answered when listening began
 	peer     *probes.PeerResult
 	listener *probes.Listener
 	locked   bool // the last listening session ended on wrong PINs

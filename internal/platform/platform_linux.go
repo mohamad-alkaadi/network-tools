@@ -127,3 +127,6 @@ func OpenBrowser(url string) error {
 
 // Privileged reports whether the process runs as root.
 func Privileged() bool { return os.Geteuid() == 0 }
+
+// IPv6MTUSupported reports whether ping can forbid IPv6 fragmentation.
+const IPv6MTUSupported = true
