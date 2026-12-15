@@ -1,4 +1,5 @@
-import { $, el, post, roomTest } from '/common.js';
+import { $, copy, el, post, roomTest } from '/common.js';
+import { roomSummary, scanSummary, showToast, wallSummary } from '/toast.js';
 import { hostView } from '/host.js';
 import { timelineView } from '/timeline.js';
 
@@ -10,10 +11,17 @@ const MEDIUMS = { fiber: 'Fiber', coax: 'Coax Cable', dsl: 'DSL/Landline', wirel
 let bench = { metrics: {}, features: {} };
 let state = {};
 let running = false;
+let testing = ''; // room being measured, shown until it is saved
+let pending = null; // sections of the check started here, so only it is announced
 const open = new Set(); // details the user expanded, kept across re-renders
 
 const say = (text) => { $('status').textContent = text; };
-const fail = (err) => say(err.message || String(err));
+// fail reports an error in the status line and as a notice. 409 means a test is already running.
+const fail = (err) => {
+  const message = err.message || String(err);
+  say(message);
+  showToast(message, err.status === 409 ? 'warn' : 'error');
+};
 
 function metricButton(m, big = false) {
   return el('button', { class: `${big ? 'stat' : 'metric'} ${m.status}`, 'data-metric-id': m.id, onclick: () => inspect(m) },
@@ -69,7 +77,7 @@ function table(t, id, section) {
 function action(label, fn, cls = '') {
   const b = el('button', { class: cls, onclick: async () => {
     b.disabled = true;
-    try { await fn(); } catch (err) { fail(err); alert(err.message); } finally { b.disabled = false; }
+    try { await fn(); } catch (err) { fail(err); } finally { b.disabled = false; }
   } }, label);
   return b;
 }
@@ -80,13 +88,36 @@ const extras = {
   wifi: () => {
     const name = el('input', { id: 'room-name', maxlength: 40, placeholder: 'Room name, e.g. Office', 'aria-label': 'Room name' });
     const rooms = state.room_table;
+    const test = action(testing ? 'Testing...' : 'Test This Room', async () => {
+      // The card may have been redrawn since, so read the box that is on screen.
+      const room = $('room-name').value.trim();
+      if (!room) {
+        $('room-name').focus();
+        showToast('Type a room name first, for example Office or 1.', 'error');
+        return;
+      }
+      say(`Testing ${room}...`);
+      showToast(`Testing ${room}. Stay where you are...`, 'info');
+      testing = room;
+      render();
+      let result;
+      try {
+        result = roomSummary(await roomTest(room, state.loopback));
+      } finally {
+        testing = '';
+        render();
+      }
+      await load();
+      say(result.message);
+      showToast(result.message, result.type);
+    });
+    test.id = 'room-test';
+    test.disabled = !!testing;
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('room-test').click(); });
     return [
-      el('div', { class: 'actions' }, name, action('Test This Room', async () => {
-        if (!name.value.trim()) { name.focus(); return; }
-        say(`Testing ${name.value}...`);
-        await roomTest(name.value.trim(), state.loopback);
-        say('Room saved.');
-      })),
+      el('div', { class: 'actions' }, name, test),
+      testing ? el('p', { class: 'muted' }, `Testing ${testing}. Stay where you are...`) : null,
+      rooms.rows.length ? el('h4', {}, 'Room comparison') : null,
       rooms.rows.length ? el('div', { class: 'scroll' }, grid(rooms, 'wifi')) : null,
       rooms.rows.length ? action('Clear rooms', async () => { await post('/api/rooms/clear'); await load(); }, 'quiet') : null,
     ];
@@ -98,17 +129,28 @@ const extras = {
     return [
       el('p', { class: 'muted' }, 'Plug the second laptop into the far wall port, run NetPulse on it and press Listen. Then type the PIN it shows here and test.'),
       el('div', { class: 'actions' },
-        action(state.listening ? 'Stop listening' : 'Listen as Wall Receiver', async () => { await post('/api/lan/listen', { on: !state.listening }); await load(); }),
+        action(state.listening ? 'Stop listening' : 'Listen as Wall Receiver', async () => {
+          const res = await post('/api/lan/listen', { on: !state.listening });
+          await load();
+          showToast(res.on ? `Listening. Type PIN ${res.pin} on the other laptop.` : 'Stopped listening.', 'info');
+        }),
         state.listening ? null : pin,
         state.listening ? null : peer,
         state.listening ? null : action('Test Wall Port', async () => {
-          if (!/^\d{4}$/.test(pin.value)) { pin.focus(); return; }
+          if (!/^\d{4}$/.test(pin.value)) {
+            pin.focus();
+            showToast('Enter the 4-digit PIN shown on the listening laptop.', 'error');
+            return;
+          }
+          showToast('Testing the wall port (about 15 seconds)...', 'info');
           say('Looking for the other laptop (about 15 seconds)...');
-          await post('/api/lan/test', { pin: pin.value, peer_ip: peer.value.trim() });
-          say('Wall port test finished.');
+          const result = wallSummary(await post('/api/lan/test', { pin: pin.value, peer_ip: peer.value.trim() }));
+          say(result.message);
+          showToast(result.message, result.type);
           await load();
         })),
-      state.listening ? el('p', {}, 'Listening. Type this PIN on the other laptop: ', el('strong', { class: 'pin' }, state.listen_pin)) : null,
+      state.listening ? el('p', {}, 'Listening. Type this PIN on the other laptop: ', el('strong', { class: 'pin' }, state.listen_pin), ' ',
+        el('button', { class: 'copy', 'aria-label': 'Copy PIN', onclick: (e) => copy(state.listen_pin, e.currentTarget) }, 'Copy')) : null,
       state.listening && state.listen_addr ? el('p', {}, `This laptop's address is ${state.listen_addr}. It ${state.listen_router ? 'reaches' : 'does NOT reach'} the router.`) : null,
       state.listening ? el('p', { class: 'muted small' }, 'It stops by itself after 10 minutes.') : null,
       state.listen_locked ? el('p', { class: 'bad' }, 'Listening stopped after too many wrong PINs. Press Listen for a new one.') : null,
@@ -119,8 +161,10 @@ const extras = {
     const target = el('input', { id: 'printer-target', autocomplete: 'off', placeholder: 'Printer IP or subnet, e.g. 192.168.2.0/24', 'aria-label': 'Printer address or subnet on another network' });
     target.value = state.printer_target || '';
     return [el('div', { class: 'actions' }, target, action('Check this address', async () => {
-      await post('/api/settings', { printer_target: target.value.trim() });
-      await run(['printers']);
+      const address = target.value.trim();
+      if (running) return busy();
+      await post('/api/settings', { printer_target: address });
+      await run(['printers'], address ? `Checking the printer at ${address}...` : 'Printer address cleared. Re-checking printers...');
     }))];
   },
   devices: () => [
@@ -134,8 +178,9 @@ const extras = {
   host_security: (sec) => hostView(sec, bench.host_rules),
   watchdog: () => [
     el('div', { class: 'actions' }, action(state.watchdog ? 'Stop watchdog' : 'Start watchdog', async () => {
-      await post('/api/watchdog', { on: !state.watchdog });
+      const { on } = await post('/api/watchdog', { on: !state.watchdog });
       await load();
+      showToast(on ? '24-hour watchdog is on.' : '24-hour watchdog is off.', on ? 'success' : 'info');
     })),
     state.watchdog ? el('p', {}, 'Watching every 30 seconds. Keep NetPulse running.') : null,
     timelineView(state.timeline),
@@ -159,7 +204,7 @@ function card(key) {
     // The room list is already shown above.
     (host || key === 'watchdog' ? [] : sec?.tables || []).filter((t) => t.rows?.length && t.title !== state.room_table.title)
       .map((t) => table(t, `${key}/${t.title}`, key)),
-    el('button', { class: 'quiet small', disabled: running, onclick: () => run([key]) }, 'Check again'));
+    el('button', { class: 'quiet small recheck', 'aria-disabled': running ? 'true' : false, onclick: () => run([key]) }, 'Check again'));
 }
 
 function render() {
@@ -224,7 +269,10 @@ function render() {
 
 function setRunning(on) {
   running = on;
-  $('run').disabled = $('run-bar').disabled = on;
+  for (const b of [$('run'), $('run-bar'), ...document.querySelectorAll('.recheck')]) {
+    if (on) b.setAttribute('aria-disabled', 'true');
+    else b.removeAttribute('aria-disabled');
+  }
   $('run').textContent = $('run-bar').textContent = on ? 'Checking...' : 'Run Full Check';
   $('progress').hidden = !on;
 }
@@ -237,11 +285,34 @@ async function load() {
   render();
 }
 
-async function run(sections = []) {
+const busy = () => showToast('A check is already running. Wait for it to finish.', 'warn');
+
+async function run(sections = [], announce = '') {
+  if (running) return busy();
   setRunning(true);
+  pending = sections;
   $('progress').value = 0;
   say('Starting...');
-  try { await post('/api/scan', { sections }); } catch (err) { setRunning(false); fail(err); }
+  showToast(announce || (sections.length ? `Re-checking ${bench.features[sections[0]].title}...` : 'Running full network check (about 1-2 minutes)...'), 'info');
+  try {
+    await post('/api/scan', { sections });
+  } catch (err) {
+    pending = null;
+    setRunning(false);
+    fail(err);
+    await load().catch(fail); // another device may have started a check
+  }
+}
+
+// finished shows the new results and, for a check started here, how it went.
+async function finished() {
+  const sections = pending;
+  pending = null;
+  say('Check finished.');
+  await load();
+  if (!sections) return;
+  const result = scanSummary(state.scan, sections, bench.features[sections[0]]?.title);
+  showToast(result.message, result.type);
 }
 
 function showPair(page = '') {
@@ -259,8 +330,8 @@ function listen() {
       setRunning(true);
       $('progress').value = e.total ? (100 * (e.done || 0)) / e.total : 0;
       say(`Checking: ${bench.features[e.section]?.title || 'your connection'}...`);
-    } else if (e.type === 'done') { say('Check finished.'); load().catch(fail); }
-    else if (e.type === 'error') { setRunning(false); say(e.message); }
+    } else if (e.type === 'done') finished().catch(fail);
+    else if (e.type === 'error') { pending = null; setRunning(false); fail(new Error(e.message)); }
     else if (e.type === 'refresh') load().catch(fail);
     else if (e.type === 'db') { say(e.message); load().then(() => alert(e.message), fail); }
   };
@@ -293,13 +364,24 @@ async function start() {
   };
   $('room-bar').onclick = () => {
     $('card-wifi').scrollIntoView({ behavior: 'smooth' });
+    if ($('room-name').value.trim()) return $('room-test').click();
     $('room-name').focus({ preventScroll: true });
+    showToast('Type a room name, then tap Test This Room.', 'info');
   };
   $('medium').onchange = async () => {
-    await post('/api/settings', { medium: $('medium').value });
-    say('Saved. Run the check again to grade with these targets.');
-    state.medium = $('medium').value;
+    const medium = $('medium').value;
+    try {
+      await post('/api/settings', { medium });
+    } catch (err) {
+      $('medium').value = state.medium || '';
+      return fail(err);
+    }
+    state.medium = medium;
+    const message = `Connection type: ${$('medium').selectedOptions[0].text}. Run the check again to grade with these targets.`;
+    say(message);
+    showToast(message, 'success');
   };
+  $('pair-copy').onclick = (e) => copy($('pair-link').textContent, e.currentTarget);
   await load();
   listen();
 }

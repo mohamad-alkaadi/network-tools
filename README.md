@@ -49,7 +49,7 @@ The Windows Wi-Fi reader and the macOS CoreWLAN reader are tested against constr
 - **Ports.** Exposed remote desktop, unencrypted router admin pages, outdated SSH algorithms and SMB without 3.1.1 encryption are marked for review.
 - **Printers.** If none announces itself, enter a printer's address or another subnet on the printer card to test whether a guest network or VLAN is hiding it.
 
-Every value on the dashboard can be tapped for its normal range and what to do.
+Every value on the dashboard can be tapped for its normal range and what to do. Short notices in the corner say when a test starts, finishes or fails.
 
 ## 24-hour timeline
 
@@ -120,6 +120,7 @@ A device that floods the network can still slow things down; these limits only b
 
 ```bash
 go test -race ./...
+node --test webtest/toast.test.mjs   # dashboard wording; needs Node.js
 ```
 
 Build all release binaries and `dist/SHA256SUMS.txt` (runs the tests first; the race detector needs a C compiler):

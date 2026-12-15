@@ -1,6 +1,6 @@
 // The "My Laptop Security & App Traffic" card: a live list of programs, their
 // ports and connections, and the drawer that explains each one.
-import { $, el } from '/common.js';
+import { $, el, copy } from '/common.js';
 
 const LEVELS = { suspicious: ['SUSPICIOUS', 'bad', 2], review: ['REVIEW', 'fair', 1], normal: ['NORMAL', 'good', 0] };
 const FIRST = 25; // rows shown before "Show all"
@@ -37,23 +37,6 @@ const isPublic = (ip) => !/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3
 const join = (host, port) => (host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`);
 
 // --- drawer ---
-
-// copy also works on paired phones, where the clipboard API is not offered.
-async function copy(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const box = el('textarea', { class: 'offscreen', readonly: true });
-    box.value = text;
-    $('host-inspector').append(box);
-    box.select();
-    const ok = document.execCommand('copy');
-    box.remove();
-    if (!ok) return;
-  }
-  button.textContent = 'Copied';
-  setTimeout(() => { button.textContent = 'Copy'; }, 1500);
-}
 
 function fact(label, value) {
   if (!value) return null;

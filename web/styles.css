@@ -155,3 +155,19 @@ legend { color: var(--muted); font-size: 0.85rem; }
 .cell.good, .cell.fair, .cell.bad { gap: 6px; }
 .cell.good::before, .cell.fair::before, .cell.bad::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 button.badge { min-height: 44px; border-radius: 999px; }
+
+[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+
+/* Toasts: bottom right, above the phone's action bar. */
+#toasts { position: fixed; right: 16px; bottom: 16px; z-index: 10; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); padding: 4px 4px 4px 12px; font-size: 0.9rem; }
+.toast.success { border-left-color: var(--good); }
+.toast.warn { border-left-color: var(--fair); }
+.toast.error { border-left-color: var(--bad); }
+.toast span { flex: 1; min-width: 0; padding: 10px 0; overflow-wrap: anywhere; }
+.toast button { flex: none; min-width: 44px; border: 0; background: transparent; color: var(--muted); font-size: 1.25rem; padding: 0; }
+@media (max-width: 767px) { body:not(.narrow) #toasts { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toast-in 0.18s ease-out; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+}

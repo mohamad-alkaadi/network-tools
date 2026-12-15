@@ -1,5 +1,7 @@
 // Helpers shared by the dashboard and the device speed page.
 
+import { showToast } from '/toast.js';
+
 export const $ = (id) => document.getElementById(id);
 
 // el builds a node. Strings are always added as text, never as markup.
@@ -19,8 +21,24 @@ export async function post(path, body = {}) {
     headers: { 'Content-Type': 'application/json', 'X-NetPulse': '1' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+  if (!res.ok) throw Object.assign(new Error((await res.text()).trim() || res.statusText), { status: res.status });
   return res.status === 202 ? null : res.json();
+}
+
+// copy also works on paired phones, where the clipboard API is not offered.
+export async function copy(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const box = el('textarea', { class: 'offscreen', readonly: true });
+    box.value = text;
+    (button.closest('dialog') || document.body).append(box);
+    box.select();
+    const ok = document.execCommand('copy');
+    box.remove();
+    if (!ok) return showToast('Could not copy. Select the text and copy it yourself.', 'error');
+  }
+  showToast('Copied to clipboard', 'success');
 }
 
 async function drain(res) {
