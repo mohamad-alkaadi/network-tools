@@ -68,6 +68,9 @@ var (
 	reDBm    = regexp.MustCompile(`(?i)(-\d+(?:\.\d+)?)\s*dBm\b`)
 	reRow    = regexp.MustCompile(`(?is)<tr\b.*?</tr>`)
 	reCell   = regexp.MustCompile(`(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>`)
+	reTable  = regexp.MustCompile(`(?i)</table>`)
+	// What a dB figure measures. The captured group is anything but SNR.
+	reDBLabel = regexp.MustCompile(`(?i)\bsnr|signal[- ]to[- ]noise|noise margin|\bmer\b|(attenuation|power|gain)`)
 )
 
 func worst(cur *float64, v float64, further func(a, b float64) bool) *float64 {
@@ -75,6 +78,61 @@ func worst(cur *float64, v float64, further func(a, b float64) bool) *float64 {
 		return &v
 	}
 	return cur
+}
+
+// snrLabel reads the last label in text; found is false if there is none.
+func snrLabel(text string) (snr, found bool) {
+	all := reDBLabel.FindAllStringSubmatch(text, -1)
+	if len(all) == 0 {
+		return false, false
+	}
+	return all[len(all)-1][1] == "", true
+}
+
+// snrValues picks the dB figures that a status page labels as signal-to-noise,
+// by the nearest label before them or else by their column heading. Line
+// attenuation is also in dB, so an unlabelled figure is not used.
+func snrValues(page string) (out []float64) {
+	var label, labelled bool // the last label seen in this row or text
+	see := func(text string) {
+		if s, found := snrLabel(text); found {
+			label, labelled = s, true
+		}
+	}
+	// take reads the figures in text, looking at each part of it only once.
+	take := func(text string, column bool) {
+		from := 0
+		for _, x := range reDB.FindAllStringSubmatchIndex(text, -1) {
+			see(text[from:x[0]])
+			from = x[1]
+			if (labelled && label) || (!labelled && column) {
+				v, _ := strconv.ParseFloat(text[x[2]:x[3]], 64)
+				out = append(out, v)
+			}
+		}
+		see(text[from:])
+	}
+	plain := func(s string) string { return html.UnescapeString(reTag.ReplaceAllString(s, " ")) }
+	for _, table := range reTable.Split(page, -1) {
+		heading := map[int]bool{}
+		for _, row := range reRow.FindAllString(table, -1) {
+			var cells []string
+			for _, c := range reCell.FindAllStringSubmatch(row, -1) {
+				cells = append(cells, plain(c[1]))
+			}
+			isHeading := !reDB.MatchString(strings.Join(cells, " | "))
+			labelled = false
+			for i, c := range cells {
+				if s, found := snrLabel(c); isHeading && found {
+					heading[i] = s
+				}
+				take(c, heading[i])
+			}
+		}
+	}
+	labelled = false
+	take(plain(reRow.ReplaceAllString(page, " ")), false)
+	return out
 }
 
 // parseModem extracts signal readings from a status page, keeping the worst
@@ -91,8 +149,8 @@ func parseModem(page string) (m modemReading) {
 			m.UpPower = worst(m.UpPower, v, func(a, b float64) bool { return max(a-42, 42-a) > max(b-42, 42-b) })
 		}
 	}
-	for _, x := range reDB.FindAllStringSubmatch(text, -1) {
-		if v := num(x[1]); v > 0 && v < 60 {
+	for _, v := range snrValues(page) {
+		if v > 0 && v < 60 {
 			m.SNR = worst(m.SNR, v, func(a, b float64) bool { return a < b })
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 )
@@ -191,5 +192,62 @@ func TestSilentNetworkIsNotLoss(t *testing.T) {
 	s := hopResults([]*target{{key: "router", name: "Router", ip: netip.MustParseAddr("192.168.1.1"), sent: 10}})
 	if len(s.Metrics) != 0 || len(s.Skipped) == 0 {
 		t.Fatalf("%+v", s)
+	}
+}
+
+func TestParseModemSNRIsNotAttenuation(t *testing.T) {
+	for _, c := range []struct {
+		name, page string
+		want       float64 // 0 = no reading
+	}{
+		{"dsl text", "<p>VDSL2 Line Attenuation: 3.5 dB / 4.0 dB SNR Margin: 11.2 dB / 9.8 dB</p>", 9.8},
+		{"label rows", "<table><tr><td>Line Attenuation</td><td>3.5 dB</td></tr><tr><td>SNR Margin</td><td>6.2 dB</td></tr></table>", 6.2},
+		{"columns", "<table><tr><th>Direction</th><th>Attenuation</th><th>Noise Margin</th></tr><tr><td>Down</td><td>3.5 dB</td><td>7.0 dB</td></tr></table>", 7},
+		{"transposed", "<table><tr><td>SNR/MER</td><td>38 dB</td><td>36 dB</td></tr></table>", 36},
+		{"attenuation only", "<p>Line attenuation 14 dB</p>", 0},
+		{"unlabelled", "<p>Antenna 3 dB</p>", 0},
+	} {
+		got := 0.0
+		if m := parseModem(c.page); m.SNR != nil {
+			got = *m.SNR
+		}
+		if got != c.want {
+			t.Errorf("%s: SNR %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Packets that miss the 60 ms jitter buffer are never played.
+func TestCallLatePackets(t *testing.T) {
+	rtt := make([]float64, 100)
+	for i := range rtt {
+		rtt[i] = 20
+	}
+	steady := callStats(rtt)
+	for i := 0; i < 100; i += 10 {
+		rtt[i] = 200
+	}
+	late := callStats(rtt)
+	if steady.Late != 0 || late.Late != 10 || late.Loss != 0 {
+		t.Fatalf("steady=%+v late=%+v", steady, late)
+	}
+	// Same delay and jitter, so only the late share can explain the difference.
+	onTime := late
+	onTime.Late = 0
+	if callQuality(late) >= callQuality(onTime) {
+		t.Fatalf("late packets did not lower the score: %v", callQuality(late))
+	}
+}
+
+// The page comes from a device on the network, so its size must not stall a scan.
+func TestParseModemLongRow(t *testing.T) {
+	page := "<table><tr><td>SNR</td>" + strings.Repeat("<td>38 dB</td>", 15000) + "<td>30 dB</td></tr></table>"
+	start := time.Now()
+	m := parseModem(page)
+	if m.SNR == nil || *m.SNR != 30 {
+		t.Fatalf("%+v", m.SNR)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
 	}
 }

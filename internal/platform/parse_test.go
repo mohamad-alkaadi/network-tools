@@ -101,3 +101,13 @@ func TestWindowsAdaptersAndMacNetstat(t *testing.T) {
 		t.Fatal("media speed")
 	}
 }
+
+// Linux already includes CRC errors in rx_errors.
+func TestCountersDoNotCountCRCTwice(t *testing.T) {
+	if n := (Counters{RxErrors: 5, CRC: 3, TxErrors: 1, TxDropped: 2}).Errors(); n != 8 {
+		t.Fatalf("got %d, want 8", n)
+	}
+	if n := (Counters{CRC: 3}).Errors(); n != 3 { // a driver that reports only CRC
+		t.Fatalf("got %d, want 3", n)
+	}
+}

@@ -227,7 +227,7 @@ func Build(w io.Writer, s *model.Scan, o Options) error {
 	}
 	if o.Redact {
 		var err error
-		if s, err = redact(s); err != nil {
+		if s, o.Compare, err = redact(s, o.Compare); err != nil {
 			return err
 		}
 	}

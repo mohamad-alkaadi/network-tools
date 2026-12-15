@@ -31,6 +31,10 @@ type Counters struct {
 	RxBytes, TxBytes                              uint64
 }
 
+// Errors counts the packets the card lost or damaged. CRC errors are part of
+// RxErrors, except on a driver that reports only them.
+func (c Counters) Errors() uint64 { return max(c.RxErrors, c.CRC) + c.TxErrors + c.TxDropped }
+
 // Network is one Wi-Fi access point.
 type Network struct {
 	SSID, BSSID string

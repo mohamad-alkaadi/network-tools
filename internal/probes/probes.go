@@ -188,6 +188,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 type stats struct {
 	Avg, Median, Worst, Jitter, Loss float64
 	N                                int
+	Late                             float64 // % of replies too late for a call's jitter buffer
 }
 
 func summarize(rtts []float64, sent int) stats {

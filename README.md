@@ -63,7 +63,7 @@ Lists the programs on the computer running NetPulse that are using the network: 
 
 The Windows and macOS collectors are tested against sample tool output, not yet on real machines.
 
-Full reports and paired devices include this list. Use **PDF without usernames** (or `redact=true`) to mask account names in file paths.
+Full reports and paired devices include this list. Use **PDF without usernames** (or `redact=true`) to mask account names in file paths, along with the public address, Wi-Fi and device names and half of each MAC address. Names of one or two characters are masked only where they stand alone in a cell.
 
 ## Two-laptop wall test
 

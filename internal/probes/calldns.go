@@ -86,14 +86,32 @@ func voiceStream(ctx context.Context, server netip.Addr, d time.Duration) (stats
 		c.Close()
 		<-done
 	}
+	return callStats(rtt[:n]), nil
+}
+
+// jitterBufferMs is how much later than usual a packet may arrive and still be
+// played.
+const jitterBufferMs = 60
+
+// callStats summarises one round trip per packet sent; 0 means no reply.
+func callStats(rtt []float64) stats {
 	var ok []float64
-	for _, v := range rtt[:n] {
+	for _, v := range rtt {
 		if v > 0 {
 			ok = append(ok, v)
 		}
 	}
-	return summarize(ok, n), nil
+	st := summarize(ok, len(rtt))
+	for _, v := range ok {
+		if v > st.Median+jitterBufferMs {
+			st.Late += 100 / float64(len(rtt))
+		}
+	}
+	return st
 }
+
+// callQuality scores a measured stream; a late packet is as good as lost.
+func callQuality(st stats) float64 { return mos(st.Median, st.Jitter, st.Loss+st.Late) }
 
 // quicOpen sends a QUIC packet with a reserved version; any QUIC server must
 // answer with Version Negotiation if UDP 443 is open.
@@ -218,12 +236,12 @@ func callDNSProbe(ctx context.Context, r *run) (s model.Section) {
 		}
 	}
 	if err == nil && st.N > 0 {
-		// Packets later than the 60 ms jitter buffer are as good as lost.
-		s.Add("call.mos", mos(st.Median, st.Jitter, st.Loss), fmt.Sprintf("%.2f", mos(st.Median, st.Jitter, st.Loss)))
+		score := callQuality(st)
+		s.Add("call.mos", score, fmt.Sprintf("%.2f", score))
 		s.Add("call.jitter", st.Jitter, fmt.Sprintf("%.1f ms", st.Jitter))
 		s.Add("call.loss", st.Loss, fmt.Sprintf("%.1f%%", st.Loss))
-		s.Tables = append(s.Tables, model.Table{Title: "Simulated call (UDP every 20 ms for 10 s)", Columns: []string{"Replies", "Median ms", "Worst ms", "Jitter ms", "Loss"},
-			Rows: [][]string{{fmt.Sprint(st.N), fmt.Sprintf("%.1f", st.Median), fmt.Sprintf("%.1f", st.Worst), fmt.Sprintf("%.1f", st.Jitter), fmt.Sprintf("%.1f%%", st.Loss)}}})
+		s.Tables = append(s.Tables, model.Table{Title: "Simulated call (UDP every 20 ms for 10 s)", Columns: []string{"Replies", "Median ms", "Worst ms", "Jitter ms", "Loss", "Too late"},
+			Rows: [][]string{{fmt.Sprint(st.N), fmt.Sprintf("%.1f", st.Median), fmt.Sprintf("%.1f", st.Worst), fmt.Sprintf("%.1f", st.Jitter), fmt.Sprintf("%.1f%%", st.Loss), fmt.Sprintf("%.1f%%", st.Late)}}})
 	} else {
 		s.Skip("The simulated call got no replies (UDP port 53 to 1.1.1.1 may be blocked).")
 	}

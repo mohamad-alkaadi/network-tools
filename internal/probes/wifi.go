@@ -57,15 +57,7 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 			}
 			s.AddToken("wifi.channel", token, fmt.Sprintf("Channel %d", c.Channel))
 		}
-		if c.Channel > 0 {
-			n := 0
-			for _, o := range w.Nearby {
-				if o.BSSID != c.BSSID && o.SSID != c.SSID && sameAir(*c, o) {
-					n++
-				}
-			}
-			s.Add("wifi.congestion", float64(n), fmt.Sprintf("%d on channel %d", n, c.Channel))
-		}
+		congestion(&s, w)
 		if c.Band != "2.4 GHz" && c.Width > 0 {
 			s.Add("wifi.width", float64(c.Width), fmt.Sprintf("%d MHz", c.Width))
 		}
@@ -88,6 +80,26 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 		s.Tables = append(s.Tables, t)
 	}
 	return
+}
+
+// congestion counts the other networks competing for the current channel.
+func congestion(s *model.Section, w platform.WiFiInfo) {
+	c := w.Current
+	if c == nil || c.Channel <= 0 {
+		return
+	}
+	// A working scan always lists at least our own access point.
+	if len(w.Nearby) == 0 {
+		s.Skip("Nearby networks could not be listed, so channel crowding is unknown.")
+		return
+	}
+	n := 0
+	for _, o := range w.Nearby {
+		if o.BSSID != c.BSSID && o.SSID != c.SSID && sameAir(*c, o) {
+			n++
+		}
+	}
+	s.Add("wifi.congestion", float64(n), fmt.Sprintf("%d on channel %d", n, c.Channel))
 }
 
 var securityNames = map[string]string{

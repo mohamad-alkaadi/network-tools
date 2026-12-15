@@ -83,7 +83,7 @@ func localNIC(ctx context.Context) (n nicInfo) {
 	}
 	n.Link, _ = platform.LinkSpeed(ctx, f.Name)
 	if c, err := platform.NICCounters(ctx, f.Name); err == nil {
-		n.Errors = c.RxErrors + c.TxErrors + c.CRC + c.TxDropped
+		n.Errors = c.Errors()
 	}
 	return
 }

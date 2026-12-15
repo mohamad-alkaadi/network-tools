@@ -118,7 +118,7 @@ func cableProbe(ctx context.Context, r *run) (s model.Section) {
 			s.Skip("The negotiated link speed is not reported by this system.")
 		}
 		if c, err := platform.NICCounters(ctx, r.iface.Name); err == nil {
-			total := c.RxErrors + c.TxErrors + c.CRC + c.TxDropped
+			total := c.Errors()
 			s.Add("cable.nic_errors", float64(total), fmt.Sprint(total))
 			rows = append(rows, []string{"RX errors / CRC", fmt.Sprintf("%d / %d", c.RxErrors, c.CRC)},
 				[]string{"TX errors / dropped", fmt.Sprintf("%d / %d", c.TxErrors, c.TxDropped)},

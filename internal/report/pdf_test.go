@@ -144,7 +144,7 @@ func TestHostSecuritySectionAndUsernameRedaction(t *testing.T) {
 			t.Errorf("redacted report lacks %q", want)
 		}
 	}
-	c, _ := redact(s)
+	c, _, _ := redact(s, nil)
 	if c.Section("host_security").Host != nil || s.Section("host_security").Host == nil {
 		t.Error("raw process data must be dropped from the copy only")
 	}
@@ -165,8 +165,47 @@ func TestWatchdogTimeline(t *testing.T) {
 	if strings.Contains(build(t, s, Options{Sections: []string{"watchdog"}}), "24-hour stability") {
 		t.Fatal("drawn without data")
 	}
-	c, err := redact(&model.Scan{Env: model.Env{PublicIP: "198.51.77.23"}, Sections: []model.Section{{Key: "watchdog", Timeline: tl}}})
+	c, _, err := redact(&model.Scan{Env: model.Env{PublicIP: "198.51.77.23"}, Sections: []model.Section{{Key: "watchdog", Timeline: tl}}}, nil)
 	if err != nil || c.Sections[0].Timeline.Outages[0].Target == "198.51.77.23" {
 		t.Fatalf("target not masked: %v", err)
+	}
+}
+
+func TestRedactionMasksNamesInFreeTextAndComparison(t *testing.T) {
+	s := sample()
+	s.Env.SSIDs = []string{"SecretNet", "Home"}
+	wifi := &s.Sections[1]
+	wifi.Notes = []string{"Move away from SecretNet. Homeowners check the router."}
+	wifi.Tables = append(wifi.Tables, model.Table{Title: "Room-by-room walk-through", Columns: []string{"Room"}, Rows: [][]string{{"Office (SecretNet)"}}})
+	s.Sections = append(s.Sections,
+		model.Section{Key: "cable", Metrics: []model.Metric{{ID: "cable.peer", Token: "found", Display: "annas-laptop"}}},
+		model.Section{Key: "devices", Tables: []model.Table{{Title: "Devices on your network", Columns: []string{"IP", "Name"},
+			Rows: [][]string{{"192.168.1.20", "Bobs-iPhone"}, {"192.168.1.2", "This computer"}}}}},
+		model.Section{Key: "printers", Notes: []string{"Carols Printer moved from 192.168.1.8 to 192.168.1.9"},
+			Tables: []model.Table{{Title: "Printers", Columns: []string{"Name", "IP"}, Rows: [][]string{{"Carols Printer", "192.168.1.9"}}}}})
+	out := build(t, s, Options{Redact: true, Compare: []engine.Delta{
+		{Section: "cable", ID: "cable.peer", Label: "Peer", Before: "old-hostname", After: "annas-laptop"},
+		{Section: "wifi", ID: "wifi.channel", Label: "Channel", Before: "SecretNet 1", After: "from 198.51.77.23"},
+	}})
+	for _, secret := range []string{"SecretNet", "annas-laptop", "old-hostname", "Bobs-iPhone", "Carols Printer", "198.51.77.23"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("redacted report contains %q", secret)
+		}
+	}
+	for _, want := range []string{"Homeowners", "This computer", "Device 1", "Office \\(Network 1\\)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("redacted report lacks %q", want)
+		}
+	}
+}
+
+// A device called "router" identifies nobody, and masking it would garble text.
+func TestRedactionKeepsGenericDeviceNames(t *testing.T) {
+	s := sample()
+	s.Sections[1].Notes = []string{"Restart the router near the printer."}
+	s.Sections = append(s.Sections, model.Section{Key: "devices", Tables: []model.Table{{Title: "Devices on your network", Columns: []string{"IP", "Name"},
+		Rows: [][]string{{"192.168.1.1", "router"}, {"192.168.1.9", "printer"}}}}})
+	if out := build(t, s, Options{Redact: true}); !strings.Contains(out, "Restart the router near the printer.") {
+		t.Fatal("ordinary words were masked")
 	}
 }
