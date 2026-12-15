@@ -36,6 +36,15 @@ type Table struct {
 	Title   string     `json:"title"`
 	Columns []string   `json:"columns"`
 	Rows    [][]string `json:"rows"`
+	// Grades, parallel to Rows, say how to judge each cell.
+	Grades [][]Grade `json:"grades,omitempty"`
+}
+
+// Grade is the verdict on one table cell; empty if the cell is not judged.
+type Grade struct {
+	ID     string `json:"id,omitempty"` // metric in benchmarks.json
+	Status string `json:"status,omitempty"`
+	Normal string `json:"normal,omitempty"`
 }
 
 // Section is the result of one diagnostic module.

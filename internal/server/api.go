@@ -85,8 +85,16 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	out["history"], out["rooms"], out["speeds"], out["timeline"] = history, rooms, speeds, timeline
+	out["history"], out["timeline"] = history, timeline
 	latest, err := s.store.Latest()
+	medium := ""
+	if err == nil {
+		medium = latest.Env.Medium
+	}
+	rt, st := roomTable(rooms), speedTable(speeds)
+	engine.GradeTable(&rt, medium)
+	engine.GradeTable(&st, medium)
+	out["room_table"], out["speed_table"] = rt, st
 	if err == nil {
 		if before, err := s.store.Baseline(latest.ID); err == nil {
 			out["compare"] = engine.Compare(before, latest)

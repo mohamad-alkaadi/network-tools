@@ -91,6 +91,9 @@ func Evaluate(s *model.Scan) error {
 			s.Issues = append(s.Issues, model.Issue{MetricID: m.ID, Section: sec.Key, Severity: m.Status,
 				Title: def.FixTitle, Detail: detail + " " + def.Why, Steps: def.Fix, Priority: priority})
 		}
+		for j := range sec.Tables {
+			GradeTable(&sec.Tables[j], s.Env.Medium, sec.Metrics...)
+		}
 	}
 	s.Issues = slices.DeleteFunc(s.Issues, func(i model.Issue) bool { return suppressed[i.MetricID] })
 	if s.Env.Offline && (s.Section("speed") != nil || s.Section("multihop") != nil) {
@@ -130,6 +133,8 @@ type Delta struct {
 	After        string `json:"after"`
 	BeforeStatus string `json:"before_status"`
 	AfterStatus  string `json:"after_status"`
+	BeforeNormal string `json:"before_normal"`
+	AfterNormal  string `json:"after_normal"`
 	Change       string `json:"change"` // better, worse, same
 }
 
@@ -153,7 +158,7 @@ func Compare(before, after *model.Scan) []Delta {
 				continue
 			}
 			x := Delta{Section: s.Key, ID: m.ID, Label: m.Label, Before: o.Display, After: m.Display,
-				BeforeStatus: o.Status, AfterStatus: m.Status, Change: "same"}
+				BeforeStatus: o.Status, AfterStatus: m.Status, BeforeNormal: o.Normal, AfterNormal: m.Normal, Change: "same"}
 			better := rank[o.Status] - rank[m.Status]
 			if better == 0 {
 				// Same grade: compare numbers, ignoring noise under 10%.

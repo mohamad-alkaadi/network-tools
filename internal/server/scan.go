@@ -123,18 +123,37 @@ func (s *Server) decorate(sc *model.Scan) error {
 		}
 	}
 	if w := sc.Section("wifi"); w != nil && len(rooms) > 0 {
-		t := model.Table{Title: "Room-by-room walk-through", Columns: []string{"Room", "Signal", "Link Mbps", "Ping ms", "Loss", "Down Mbps", "Measured by", "Time"}}
-		dash := func(v float64, format string) string {
-			if v == 0 {
-				return "-"
-			}
-			return fmt.Sprintf(format, v)
-		}
-		for _, r := range rooms {
-			t.Rows = append(t.Rows, []string{r.Room, dash(r.RSSI, "%.0f dBm"), dash(r.Link, "%.0f"), dash(r.Ping, "%.0f"),
-				fmt.Sprintf("%.0f%%", r.Loss), dash(r.Down, "%.0f"), r.Source, r.Time.Format("15:04")})
-		}
-		w.Tables = append(w.Tables, t)
+		w.Tables = append(w.Tables, roomTable(rooms))
 	}
 	return engine.Evaluate(sc)
+}
+
+func dash(v float64, format string) string {
+	if v == 0 {
+		return "-"
+	}
+	return fmt.Sprintf(format, v)
+}
+
+// roomTable lists the walk-through, for the report and the dashboard.
+func roomTable(rooms []model.RoomTest) model.Table {
+	t := model.Table{Title: "Room-by-room walk-through", Columns: []string{"Room", "Signal", "Link Mbps", "Ping ms", "Loss", "Down Mbps", "Measured by", "Time"}, Rows: [][]string{}}
+	for _, r := range rooms {
+		t.Rows = append(t.Rows, []string{r.Room, dash(r.RSSI, "%.0f dBm"), dash(r.Link, "%.0f"), dash(r.Ping, "%.0f"),
+			fmt.Sprintf("%.0f%%", r.Loss), dash(r.Down, "%.0f"), r.Source, r.Time.Format("15:04")})
+	}
+	return t
+}
+
+// speedTable lists what each device measured from the speed page.
+func speedTable(speeds []model.DeviceSpeed) model.Table {
+	t := model.Table{Title: "Device speed tests", Columns: []string{"Device", "IP", "Wi-Fi/LAN down", "Wi-Fi/LAN up", "Internet down", "Internet up"}, Rows: [][]string{}}
+	for _, d := range speeds {
+		name := d.Name
+		if name == "" {
+			name = "-"
+		}
+		t.Rows = append(t.Rows, []string{name, d.IP, dash(d.LANDown, "%.0f Mbps"), dash(d.LANUp, "%.0f Mbps"), dash(d.NetDown, "%.0f Mbps"), dash(d.NetUp, "%.0f Mbps")})
+	}
+	return t
 }

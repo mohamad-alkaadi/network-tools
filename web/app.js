@@ -23,7 +23,9 @@ function metricButton(m, big = false) {
 }
 
 function inspect(m) {
-  const def = bench.metrics[m.id];
+  // A value with no rule of its own is explained by its card.
+  const feature = bench.features[m.section];
+  const def = bench.metrics[m.id] || (feature && { what: feature.what, why: feature.why, fix_title: 'How to improve it', improve: [feature.improve] });
   $('i-title').textContent = m.label || m.id;
   $('i-pill').textContent = WORDS[m.status] || 'INFO';
   $('i-pill').className = `pill ${m.status}`;
@@ -45,12 +47,22 @@ function help(key) {
   $('help').showModal();
 }
 
-function table(t, id) {
-  const body = el('table', {},
+// value is any figure that opens the inspector. A button, so the keyboard works.
+function value(text, grade, section, label) {
+  const m = { id: grade?.id || `info.${section}`, section, label, display: text, status: grade?.status || 'info', normal: grade?.normal };
+  return el('button', { class: `cell ${m.status}`, 'data-metric-id': m.id, onclick: () => inspect(m) }, text || '-');
+}
+
+function grid(t, section) {
+  return el('table', {},
     el('thead', {}, el('tr', {}, t.columns.map((c) => el('th', { scope: 'col' }, c)))),
-    el('tbody', {}, t.rows.map((r) => el('tr', {}, r.map((c) => el('td', { class: c === 'UNSAFE' ? 'bad' : false }, c))))));
+    el('tbody', {}, t.rows.map((r, i) => el('tr', {}, r.map((c, k) =>
+      el('td', {}, value(c, t.grades?.[i]?.[k], section, k ? `${t.columns[k]}: ${r[0]}` : t.columns[k])))))));
+}
+
+function table(t, id, section) {
   const d = el('details', { open: open.has(id), ontoggle: () => (d.open ? open.add(id) : open.delete(id)) },
-    el('summary', {}, `${t.title} (${t.rows.length})`), el('div', { class: 'scroll' }, body));
+    el('summary', {}, `${t.title} (${t.rows.length})`), el('div', { class: 'scroll' }, grid(t, section)));
   return d;
 }
 
@@ -67,8 +79,7 @@ const results = {}; // latest one-off results shown inside cards
 const extras = {
   wifi: () => {
     const name = el('input', { id: 'room-name', maxlength: 40, placeholder: 'Room name, e.g. Office', 'aria-label': 'Room name' });
-    const rows = state.rooms.map((r) => el('tr', {}, [r.room, r.rssi ? `${r.rssi.toFixed(0)} dBm` : '-', `${r.ping_ms.toFixed(0)} ms`,
-      `${r.loss_pct.toFixed(0)}%`, r.down_mbps ? `${r.down_mbps.toFixed(0)} Mbps` : '-'].map((c) => el('td', {}, c))));
+    const rooms = state.room_table;
     return [
       el('div', { class: 'actions' }, name, action('Test This Room', async () => {
         if (!name.value.trim()) { name.focus(); return; }
@@ -76,32 +87,41 @@ const extras = {
         await roomTest(name.value.trim(), state.loopback);
         say('Room saved.');
       })),
-      rows.length ? el('div', { class: 'scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, ['Room', 'Signal', 'Ping', 'Loss', 'Speed'].map((c) => el('th', { scope: 'col' }, c)))),
-        el('tbody', {}, rows))) : null,
-      rows.length ? action('Clear rooms', async () => { await post('/api/rooms/clear'); await load(); }, 'quiet') : null,
+      rooms.rows.length ? el('div', { class: 'scroll' }, grid(rooms, 'wifi')) : null,
+      rooms.rows.length ? action('Clear rooms', async () => { await post('/api/rooms/clear'); await load(); }, 'quiet') : null,
     ];
   },
   cable: () => {
     const p = state.peer;
     const pin = el('input', { id: 'peer-pin', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: 'PIN from the other laptop', 'aria-label': 'PIN shown on the listening laptop' });
+    const peer = el('input', { id: 'peer-ip', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Its address (optional)', 'aria-label': 'Address shown on the listening laptop' });
     return [
       el('p', { class: 'muted' }, 'Plug the second laptop into the far wall port, run NetPulse on it and press Listen. Then type the PIN it shows here and test.'),
       el('div', { class: 'actions' },
         action(state.listening ? 'Stop listening' : 'Listen as Wall Receiver', async () => { await post('/api/lan/listen', { on: !state.listening }); await load(); }),
         state.listening ? null : pin,
+        state.listening ? null : peer,
         state.listening ? null : action('Test Wall Port', async () => {
           if (!/^\d{4}$/.test(pin.value)) { pin.focus(); return; }
           say('Looking for the other laptop (about 15 seconds)...');
-          await post('/api/lan/test', { pin: pin.value });
+          await post('/api/lan/test', { pin: pin.value, peer_ip: peer.value.trim() });
           say('Wall port test finished.');
           await load();
         })),
       state.listening ? el('p', {}, 'Listening. Type this PIN on the other laptop: ', el('strong', { class: 'pin' }, state.listen_pin)) : null,
+      state.listening && state.listen_addr ? el('p', {}, `This laptop's address is ${state.listen_addr}. It ${state.listen_router ? 'reaches' : 'does NOT reach'} the router.`) : null,
       state.listening ? el('p', { class: 'muted small' }, 'It stops by itself after 10 minutes.') : null,
       state.listen_locked ? el('p', { class: 'bad' }, 'Listening stopped after too many wrong PINs. Press Listen for a new one.') : null,
       p && p.error ? el('p', { class: 'bad' }, p.error) : null,
     ];
+  },
+  printers: () => {
+    const target = el('input', { id: 'printer-target', autocomplete: 'off', placeholder: 'Printer IP or subnet, e.g. 192.168.2.0/24', 'aria-label': 'Printer address or subnet on another network' });
+    target.value = state.printer_target || '';
+    return [el('div', { class: 'actions' }, target, action('Check this address', async () => {
+      await post('/api/settings', { printer_target: target.value.trim() });
+      await run(['printers']);
+    }))];
   },
   devices: () => [
     el('div', { class: 'actions' },
@@ -109,10 +129,7 @@ const extras = {
       el('a', { class: 'button', href: '/speed' }, 'Test this device'),
       state.pair_url ? action('Speed link for others', () => showPair('speed'), 'quiet') : null),
     results.hog ? el('p', {}, results.hog) : null,
-    state.speeds.length ? el('div', { class: 'scroll' }, el('table', {},
-      el('thead', {}, el('tr', {}, ['Device', 'IP', 'Wi-Fi/LAN down', 'up', 'Internet down', 'up'].map((c) => el('th', { scope: 'col' }, c)))),
-      el('tbody', {}, state.speeds.map((d) => el('tr', {}, [d.name || '-', d.ip, ...[d.lan_down, d.lan_up, d.net_down, d.net_up]
-        .map((v) => (v ? `${v.toFixed(0)} Mbps` : '-'))].map((c) => el('td', {}, c))))))) : null,
+    state.speed_table.rows.length ? el('div', { class: 'scroll' }, grid(state.speed_table, 'devices')) : null,
   ],
   host_security: (sec) => hostView(sec, bench.host_rules),
   watchdog: () => [
@@ -139,19 +156,23 @@ function card(key) {
     (sec?.notes || []).map((n) => el('p', { class: host ? 'muted small' : false }, n)),
     (sec?.skipped || []).map((n) => el('p', { class: 'muted small' }, `Not checked: ${n}`)),
     extras[key]?.(sec),
-    (host || key === 'watchdog' ? [] : sec?.tables || []).filter((t) => t.rows?.length).map((t) => table(t, `${key}/${t.title}`)),
+    // The room list is already shown above.
+    (host || key === 'watchdog' ? [] : sec?.tables || []).filter((t) => t.rows?.length && t.title !== state.room_table.title)
+      .map((t) => table(t, `${key}/${t.title}`, key)),
     el('button', { class: 'quiet small', disabled: running, onclick: () => run([key]) }, 'Check again'));
 }
 
 function render() {
   // Keep what was typed, and the cursor, across rebuilds.
-  const typed = ['room-name', 'peer-pin', 'host-search'].map((id) => [id, $(id)?.value, document.activeElement?.id === id]);
+  const typed = ['room-name', 'peer-pin', 'peer-ip', 'printer-target', 'host-search'].map((id) => [id, $(id)?.value, document.activeElement?.id === id]);
   const scan = state.scan;
   const [word, cls] = VERDICTS[scan?.verdict] || ['Not checked yet', 'info'];
   $('verdict').textContent = word;
   $('verdict').className = cls;
   $('badge').hidden = !scan?.env.medium;
   $('badge').textContent = MEDIUMS[scan?.env.medium] || '';
+  $('badge').onclick = () => inspect(scan.sections.flatMap((x) => x.metrics).find((m) => m.id === 'wan.medium')
+    || { id: 'wan.medium', section: 'wan', label: 'Connection type', display: MEDIUMS[scan.env.medium], status: 'info' });
   $('when').textContent = scan ? `Last check ${new Date(scan.time).toLocaleString()}${scan.env.isp ? ` · ${scan.env.isp}` : ''}` : 'Run a full check to see how your network is doing. It takes about a minute.';
   const speed = scan?.sections.find((s) => s.key === 'speed');
   $('big').replaceChildren(...['speed.download', 'speed.upload', 'speed.idle_ping']
@@ -168,8 +189,13 @@ function render() {
     $('compare-when').textContent = `Compared with ${new Date(state.compare_time).toLocaleString()}`;
     $('compare-table').replaceChildren(
       el('thead', {}, el('tr', {}, ['Metric', 'Before', 'After'].map((c) => el('th', { scope: 'col' }, c)))),
-      el('tbody', {}, changes.map((d) => el('tr', {}, el('td', {}, d.label), el('td', {}, d.before),
-        el('td', { class: d.change === 'better' ? 'good' : d.change === 'worse' ? 'bad' : false }, `${d.after} ${d.change === 'better' ? '▲' : d.change === 'worse' ? '▼' : ''}`)))));
+      el('tbody', {}, changes.map((d) => {
+        const at = (text, status, normal, when) => el('td', {}, value(text, { id: d.id, status, normal }, d.section, `${d.label} (${when})`));
+        const after = at(d.after, d.after_status, d.after_normal, 'after');
+        after.append(d.change === 'better' ? el('span', { class: 'good', title: 'Better' }, ' \u25b2') : d.change === 'worse' ? el('span', { class: 'bad', title: 'Worse' }, ' \u25bc') : '');
+        return el('tr', {}, el('td', {}, value(d.label, { id: d.id, status: d.after_status, normal: d.after_normal }, d.section, d.label)),
+          at(d.before, d.before_status, d.before_normal, 'before'), after);
+      })));
   }
   $('grid').replaceChildren(...SECTIONS.map(card));
   for (const [id, value, focused] of typed) {
@@ -231,7 +257,7 @@ function listen() {
     const e = JSON.parse(msg.data);
     if (e.type === 'progress') {
       setRunning(true);
-      $('progress').value = e.total ? (100 * e.done) / e.total : 0;
+      $('progress').value = e.total ? (100 * (e.done || 0)) / e.total : 0;
       say(`Checking: ${bench.features[e.section]?.title || 'your connection'}...`);
     } else if (e.type === 'done') { say('Check finished.'); load().catch(fail); }
     else if (e.type === 'error') { setRunning(false); say(e.message); }

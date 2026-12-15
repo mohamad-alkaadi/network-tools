@@ -170,8 +170,9 @@ func voiceSources(ctx context.Context, d time.Duration) (out []voiceSource) {
 	}})
 }
 
-// quicReply sends a QUIC packet with a reserved version and times the Version
-// Negotiation answer that any QUIC server must give.
+// quicReply sends a QUIC packet with a reserved version and times the answer.
+// A server must reply with Version Negotiation; some reply with version 1
+// packets instead, which proves just as well that UDP 443 gets through.
 func quicReply(ctx context.Context, addr string) (ms float64, ok bool) {
 	d := net.Dialer{Timeout: 2 * time.Second}
 	c, err := d.DialContext(ctx, "udp", addr)
@@ -188,7 +189,7 @@ func quicReply(ctx context.Context, addr string) (ms float64, ok bool) {
 	c.SetDeadline(start.Add(time.Second))
 	c.Write(p)
 	n, err := c.Read(buf)
-	if err != nil || n <= 6 || buf[0]&0x80 == 0 || !bytes.Equal(buf[1:5], []byte{0, 0, 0, 0}) {
+	if err != nil || n <= 6 || buf[0]&0x80 == 0 || binary.BigEndian.Uint32(buf[1:5]) > 1 {
 		return 0, false
 	}
 	return float64(time.Since(start).Microseconds()) / 1000, true

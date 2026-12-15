@@ -27,8 +27,10 @@ const speed = (kbs, measured) => {
 
 const pill = (level) => el('span', { class: `pill ${LEVELS[level][1]}` }, LEVELS[level][0]);
 
+const LEVEL_METRIC = { suspicious: 'host.suspicious', review: 'host.review', normal: 'host.review' };
+
 const chip = (text, level, label, fn) =>
-  el('button', { class: `chip ${LEVELS[level][1]}`, 'aria-label': label, onclick: fn }, text);
+  el('button', { class: `chip ${LEVELS[level][1]}`, 'data-metric-id': LEVEL_METRIC[level], 'aria-label': label, onclick: fn }, text);
 
 const isPublic = (ip) => !/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|::1?$|f[cd]|fe[89ab])/i.test(ip);
 
@@ -90,6 +92,7 @@ function showProcess(p) {
   const named = p.pid > 0;
   drawer(p.name, p.level, [
     fact('Program', named ? p.name : ''), fact('Process ID', named ? String(p.pid) : ''), fact('Location', p.path), fact('Run by', p.user),
+    fact('Downloading', report()?.rates ? speed(p.down_kbs, true) : ''), fact('Uploading', report()?.rates ? speed(p.up_kbs, true) : ''),
   ], p.reasons, named ? [searchName(p.name)] : [], [
     p.self ? el('p', { class: 'muted' }, 'This is NetPulse itself.') : null,
     p.ports.length ? el('h4', {}, 'Listening ports') : null,
@@ -151,10 +154,10 @@ function draw() {
   const found = h.processes.filter((p) => haystack(p).includes(query.toLowerCase())).sort(ORDER[sort]);
   const shown = all || query ? found : found.slice(0, FIRST);
   rows.replaceChildren(...shown.map((p) => el('tr', {},
-    el('td', {}, el('button', { class: 'link', onclick: () => showProcess(p) }, p.name), p.pid ? el('span', { class: 'muted small' }, ` ${p.pid}`) : null),
-    el('td', {}, pill(p.level)),
-    el('td', { class: 'num' }, speed(p.down_kbs, h.rates)),
-    el('td', { class: 'num' }, speed(p.up_kbs, h.rates)),
+    el('td', {}, el('button', { class: 'link', 'data-metric-id': LEVEL_METRIC[p.level], onclick: () => showProcess(p) }, p.name), p.pid ? el('span', { class: 'muted small' }, ` ${p.pid}`) : null),
+    el('td', {}, el('button', { class: 'cell', 'data-metric-id': LEVEL_METRIC[p.level], 'aria-label': `Explain the verdict on ${p.name}`, onclick: () => showProcess(p) }, pill(p.level))),
+    ...[['host.download', p.down_kbs], ['host.upload', p.up_kbs]].map(([id, kbs]) => el('td', { class: 'num' },
+      el('button', { class: 'cell', 'data-metric-id': id, onclick: () => showProcess(p) }, speed(kbs, h.rates)))),
     el('td', {}, el('div', { class: 'chips' }, some(p.ports, portChip, p))),
     el('td', {}, el('div', { class: 'chips' }, some(p.conns, connChip, p))))));
   if (!found.length) rows.replaceChildren(el('tr', {}, el('td', { colspan: 6 }, query ? 'Nothing matches the search.' : 'No program is using the network.')));

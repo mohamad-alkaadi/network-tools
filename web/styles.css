@@ -148,3 +148,10 @@ legend { color: var(--muted); font-size: 0.85rem; }
 .tl-out { fill: var(--bad); }
 .ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .timeline-wrap ul { padding-left: 20px; margin: 8px 0; }
+
+/* Every value can be tapped: it looks like text, with a dot for its grade. */
+.cell { border: 0; border-radius: 4px; background: transparent; padding: 0 4px; min-height: 36px; min-width: 36px; justify-content: flex-start; text-align: left; font-variant-numeric: tabular-nums; }
+.cell:hover { text-decoration: underline; }
+.cell.good, .cell.fair, .cell.bad { gap: 6px; }
+.cell.good::before, .cell.fair::before, .cell.bad::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+button.badge { min-height: 44px; border-radius: 999px; }
