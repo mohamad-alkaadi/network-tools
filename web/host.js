@@ -137,12 +137,12 @@ function draw() {
   const found = h.processes.filter((p) => haystack(p).includes(query.toLowerCase())).sort(ORDER[sort]);
   const shown = all || query ? found : found.slice(0, FIRST);
   rows.replaceChildren(...shown.map((p) => el('tr', {},
-    el('td', {}, el('button', { class: 'link', 'data-metric-id': LEVEL_METRIC[p.level], onclick: () => showProcess(p) }, p.name), p.pid ? el('span', { class: 'muted small' }, ` ${p.pid}`) : null),
-    el('td', {}, el('button', { class: 'cell', 'data-metric-id': LEVEL_METRIC[p.level], 'aria-label': `Explain the verdict on ${p.name}`, onclick: () => showProcess(p) }, pill(p.level))),
-    ...[['host.download', p.down_kbs], ['host.upload', p.up_kbs]].map(([id, kbs]) => el('td', { class: 'num' },
+    el('td', { 'data-label': 'App' }, el('button', { class: 'link', 'data-metric-id': LEVEL_METRIC[p.level], onclick: () => showProcess(p) }, p.name), p.pid ? el('span', { class: 'muted small' }, ` ${p.pid}`) : null),
+    el('td', { 'data-label': 'Verdict' }, el('button', { class: 'cell', 'data-metric-id': LEVEL_METRIC[p.level], 'aria-label': `Explain the verdict on ${p.name}`, onclick: () => showProcess(p) }, pill(p.level))),
+    ...[['Down', 'host.download', p.down_kbs], ['Up', 'host.upload', p.up_kbs]].map(([label, id, kbs]) => el('td', { class: 'num', 'data-label': label },
       el('button', { class: 'cell', 'data-metric-id': id, onclick: () => showProcess(p) }, speed(kbs, h.rates)))),
-    el('td', {}, el('div', { class: 'chips' }, some(p.ports, portChip, p))),
-    el('td', {}, el('div', { class: 'chips' }, some(p.conns, connChip, p))))));
+    el('td', { 'data-label': 'Open ports' }, el('div', { class: 'chips' }, some(p.ports, portChip, p))),
+    el('td', { 'data-label': 'Talking to' }, el('div', { class: 'chips' }, some(p.conns, connChip, p))))));
   if (!found.length) rows.replaceChildren(el('tr', {}, el('td', { colspan: 6 }, query ? 'Nothing matches the search.' : 'No program is using the network.')));
   $('host-more').hidden = shown.length === found.length;
   $('host-more').textContent = `Show all ${found.length} programs`;
@@ -189,7 +189,7 @@ export function hostView(section, hostRules) {
   const search = el('input', { id: 'host-search', type: 'search', placeholder: 'Search app, port or address', 'aria-label': 'Search programs, ports and addresses',
     oninput: (e) => { query = e.target.value; draw(); } });
   search.value = query;
-  const table = el('table', { class: 'apps' },
+  const table = el('table', { class: 'apps stackable' },
     el('thead', {}, el('tr', {}, th('App', 'name'), th('Verdict', 'verdict'), th('Down', 'down'), th('Up', 'up'), th('Open ports'), th('Talking to'))),
     el('tbody', { id: 'host-rows' }));
   const nodes = [

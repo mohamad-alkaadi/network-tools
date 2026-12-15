@@ -52,35 +52,7 @@
     <div class="scroll"><table id="compare-table"></table></div>
   </section>
 
-  <!-- app.js fills each stack with the cards named in data-cards. Read left
-       then right, the names keep the order of the checks, as phones show them. -->
-  <div id="grid" class="groups">
-    <section class="group" aria-labelledby="g-connection">
-      <h2 id="g-connection">Connection &amp; Speed</h2>
-      <div class="cards">
-        <div class="stack" data-cards="speed multihop wan"></div>
-        <div class="stack" data-cards="call_dns transit_interception"></div>
-      </div>
-    </section>
-    <section class="group" aria-labelledby="g-home">
-      <h2 id="g-home">Wi-Fi &amp; Cabling</h2>
-      <div class="cards">
-        <div class="stack" data-cards="wifi"></div>
-        <div class="stack" data-cards="cable"></div>
-      </div>
-    </section>
-    <section class="group" aria-labelledby="g-devices">
-      <h2 id="g-devices">Security &amp; Devices</h2>
-      <div class="cards">
-        <div class="stack" data-cards="devices"></div>
-        <div class="stack" data-cards="printers security"></div>
-      </div>
-    </section>
-    <section class="group" aria-labelledby="g-computer">
-      <h2 id="g-computer">This Computer &amp; Monitoring</h2>
-      <div class="stack" data-cards="host_security watchdog"></div>
-    </section>
-  </div>
+  <div id="grid" class="grid"></div>
 
   <section id="databases" class="muted small">
     <p id="db-info"></p>

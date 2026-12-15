@@ -55,11 +55,11 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: stretch; }
 .actions input { flex: 1 1 180px; min-width: 0; }
 .actions > button, .actions > .button { white-space: nowrap; }
-/* Wall test: listen on one row, the two fields side by side, then test. */
-#card-cable .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#card-cable .actions > button { grid-column: 1 / -1; }
+/* Wall test: listen on its own row, then PIN, address and test in one row. */
+#card-cable .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+#card-cable .actions > button:first-child { grid-column: 1 / -1; }
 #card-cable .actions input { width: 100%; }
-@media (max-width: 420px) { #card-cable .actions input { grid-column: 1 / -1; } }
+@media (max-width: 480px) { #card-cable .actions > * { grid-column: 1 / -1; } }
 @media (pointer: fine) { .quiet.small { min-height: 36px; } }
 .medium { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
 
@@ -81,13 +81,23 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .fix.fair { color: var(--ink); }
 .fix ol { margin: 8px 0 0; padding-left: 20px; }
 
-/* Two independent stacks per group, so a tall card never leaves a gap beside it. */
-.groups { display: flex; flex-direction: column; gap: 32px; }
-.group > h2 { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; margin-left: 4px; }
-.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
-.stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
-.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.card-head h3 { margin-right: auto; }
+/* Paired cards share a row and a height; full-width cards take a row each. */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.grid > .card.wide { grid-column: 1 / -1; }
+@media (max-width: 819px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; align-items: start; }
+@media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
+.col { min-width: 0; }
+.col > h4:first-child, .col > .actions:first-child { margin-top: 0; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.card-head h3 { flex: 1 1 8em; min-width: 0; }
+.card-actions { display: flex; gap: 6px; margin-left: auto; }
+.recheck { border-radius: 999px; padding: 4px 14px; font-size: 0.8rem; font-weight: 600; color: var(--muted); background: transparent; white-space: nowrap; }
+.recheck:hover { background: var(--hover); color: var(--ink); }
+@media (pointer: fine) { .recheck { min-height: 36px; } .card-actions .icon { min-width: 36px; min-height: 36px; } }
+.callout { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; margin: 12px 0; font-size: 0.82rem; color: var(--muted); }
+.callout p { margin: 4px 0; }
+.note { font-size: 0.9rem; }
 .card-head .icon:hover { background: var(--hover); color: var(--ink); }
 .icon { min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 999px; padding: 0 10px;
   display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 600;
@@ -115,9 +125,10 @@ summary::after { content: ""; flex: none; width: 7px; height: 7px; margin-right:
 details[open] > summary { border-bottom: 1px solid var(--line); }
 details[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
 details > :not(summary) { margin-left: 14px; margin-right: 14px; }
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; container-type: inline-size; }
 table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
-th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: break-word; }
+table:not(.stackable) td { overflow-wrap: anywhere; }
 th { color: var(--muted); font-weight: 600; font-size: 0.75rem; }
 tbody tr:hover { background: var(--hover); }
 tbody tr:last-child td { border-bottom: 0; }
@@ -215,4 +226,24 @@ button.badge { min-height: 44px; border-radius: 999px; }
   .top .medium { order: 3; width: 100%; }
   .top .medium select { flex: 1; }
   .hero .actions > *, .card .actions > button, .card .actions > .button { flex: 1 1 auto; }
+}
+
+/* A wide table in a narrow space shows each row as a block of labelled values,
+   so no column is ever cut off or scrolled out of sight. */
+@container (max-width: 560px) {
+  table.stackable, table.stackable tbody { display: block; }
+  table.stackable thead { display: none; }
+  table.stackable tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.stackable tbody tr:last-child { border-bottom: 0; }
+  table.stackable td { display: block; min-width: 0; border: 0; padding: 0; overflow-wrap: anywhere; }
+  table.stackable .cell { min-height: 28px; }
+  table.apps.stackable tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  table.stackable td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  table.stackable td::before { content: attr(data-label); display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); }
+  /* The process list keeps its headings as sort buttons. */
+  table.apps.stackable thead { display: block; }
+  table.apps.stackable thead tr { display: flex; flex-wrap: wrap; gap: 16px; padding: 0; }
+  table.apps.stackable th { border: 0; }
+  table.apps.stackable th:not(:has(.sort)) { display: none; }
+  table.apps.stackable td:nth-child(n + 5), table.apps.stackable td[colspan] { grid-column: 1 / -1; }
 }

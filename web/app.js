@@ -4,6 +4,9 @@ import { hostView } from '/host.js';
 import { timelineView } from '/timeline.js';
 
 const SECTIONS = ['speed', 'multihop', 'wan', 'wifi', 'cable', 'devices', 'printers', 'call_dns', 'transit_interception', 'security', 'host_security', 'watchdog'];
+// Screen order: paired half-width cards first, then the full-width ones.
+const LAYOUT = ['speed', 'multihop', 'wan', 'cable', 'call_dns', 'transit_interception', 'printers', 'security', 'wifi', 'devices', 'host_security', 'watchdog'];
+const WIDE = new Set(['wifi', 'devices', 'host_security', 'watchdog']);
 const WORDS = { good: 'GOOD', fair: 'FAIR', bad: 'BAD', info: 'INFO' };
 const VERDICTS = { HEALTHY: ['Healthy', 'good'], 'NEEDS ATTENTION': ['Needs Attention', 'fair'], 'PROBLEM FOUND': ['Problem Found', 'bad'] };
 const MEDIUMS = { fiber: 'Fiber', coax: 'Coax Cable', dsl: 'DSL/Landline', wireless: '5G / Satellite' };
@@ -62,10 +65,10 @@ function value(text, grade, section, label) {
 }
 
 function grid(t, section) {
-  return el('table', {},
+  return el('table', { class: t.columns.length > 4 ? 'stackable' : false },
     el('thead', {}, el('tr', {}, t.columns.map((c) => el('th', { scope: 'col' }, c)))),
     el('tbody', {}, t.rows.map((r, i) => el('tr', {}, r.map((c, k) =>
-      el('td', {}, value(c, t.grades?.[i]?.[k], section, k ? `${t.columns[k]}: ${r[0]}` : t.columns[k])))))));
+      el('td', { 'data-label': t.columns[k] }, value(c, t.grades?.[i]?.[k], section, k ? `${t.columns[k]}: ${r[0]}` : t.columns[k])))))));
 }
 
 function table(t, id, section) {
@@ -86,7 +89,7 @@ const results = {}; // latest one-off results shown inside cards
 
 const extras = {
   wifi: () => {
-    const name = el('input', { id: 'room-name', maxlength: 40, placeholder: 'Room name, e.g. Office', 'aria-label': 'Room name' });
+    const name = el('input', { id: 'room-name', maxlength: 40, placeholder: 'Room name', 'aria-label': 'Room name' });
     const rooms = state.room_table;
     const test = action(testing ? 'Testing...' : 'Test This Room', async () => {
       // The card may have been redrawn since, so read the box that is on screen.
@@ -114,18 +117,22 @@ const extras = {
     test.id = 'room-test';
     test.disabled = !!testing;
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('room-test').click(); });
-    return [
-      el('div', { class: 'actions' }, name, test),
-      testing ? el('p', { class: 'muted' }, `Testing ${testing}. Stay where you are...`) : null,
-      rooms.rows.length ? el('h4', {}, 'Room comparison') : null,
-      rooms.rows.length ? el('div', { class: 'scroll' }, grid(rooms, 'wifi')) : null,
-      rooms.rows.length ? action('Clear rooms', async () => { await post('/api/rooms/clear'); await load(); }, 'quiet') : null,
-    ];
+    return {
+      main: [
+        el('div', { class: 'actions' }, name, test),
+        testing ? el('p', { class: 'muted' }, `Testing ${testing}. Stay where you are...`) : null,
+      ],
+      side: [
+        el('h4', {}, 'Room comparison'),
+        rooms.rows.length ? el('div', { class: 'scroll' }, grid(rooms, 'wifi')) : el('p', { class: 'muted small' }, 'No rooms tested yet. Walk to a room, type its name and test it.'),
+        rooms.rows.length ? action('Clear rooms', async () => { await post('/api/rooms/clear'); await load(); }, 'quiet small') : null,
+      ],
+    };
   },
   cable: () => {
     const p = state.peer;
-    const pin = el('input', { id: 'peer-pin', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: 'PIN from the other laptop', 'aria-label': 'PIN shown on the listening laptop' });
-    const peer = el('input', { id: 'peer-ip', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Its address (optional)', 'aria-label': 'Address shown on the listening laptop' });
+    const pin = el('input', { id: 'peer-pin', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: '4-digit PIN', 'aria-label': 'PIN shown on the listening laptop' });
+    const peer = el('input', { id: 'peer-ip', inputmode: 'decimal', autocomplete: 'off', placeholder: 'IP (optional)', 'aria-label': 'Address shown on the listening laptop' });
     return [
       el('p', { class: 'muted' }, 'Plug the second laptop into the far wall port, run NetPulse on it and press Listen. Then type the PIN it shows here and test.'),
       el('div', { class: 'actions' },
@@ -158,7 +165,7 @@ const extras = {
     ];
   },
   printers: () => {
-    const target = el('input', { id: 'printer-target', autocomplete: 'off', placeholder: 'Printer IP or subnet, e.g. 192.168.2.0/24', 'aria-label': 'Printer address or subnet on another network' });
+    const target = el('input', { id: 'printer-target', autocomplete: 'off', placeholder: 'Printer IP or subnet', 'aria-label': 'Printer address or subnet on another network' });
     target.value = state.printer_target || '';
     return [el('div', { class: 'actions' }, target, action('Check this address', async () => {
       const address = target.value.trim();
@@ -167,14 +174,14 @@ const extras = {
       await run(['printers'], address ? `Checking the printer at ${address}...` : 'Printer address cleared. Re-checking printers...');
     }))];
   },
-  devices: () => [
-    el('div', { class: 'actions' },
+  devices: () => ({
+    side: [el('div', { class: 'actions' },
       action('Find bandwidth hog', async () => { say('Measuring traffic for 6 seconds...'); results.hog = (await post('/api/hog')).Verdict; say(''); render(); }),
       el('a', { class: 'button', href: '/speed' }, 'Test this device'),
       state.pair_url ? action('Speed link for others', () => showPair('speed'), 'quiet') : null),
-    results.hog ? el('p', {}, results.hog) : null,
-    state.speed_table.rows.length ? el('div', { class: 'scroll' }, grid(state.speed_table, 'devices')) : null,
-  ],
+    results.hog ? el('p', {}, results.hog) : null],
+    below: state.speed_table.rows.length ? el('div', { class: 'scroll' }, grid(state.speed_table, 'devices')) : null,
+  }),
   host_security: (sec) => hostView(sec, bench.host_rules),
   watchdog: () => [
     el('div', { class: 'actions' }, action(state.watchdog ? 'Stop watchdog' : 'Start watchdog', async () => {
@@ -191,20 +198,30 @@ function card(key) {
   const sec = state.scan?.sections.find((s) => s.key === key);
   const f = bench.features[key];
   const host = key === 'host_security'; // it has its own searchable list
-  return el('section', { class: host ? 'card wide' : 'card', id: `card-${key}` },
+  const summary = [
+    sec ? el('div', { class: 'metrics' }, sec.metrics.map((m) => metricButton(m))) : el('p', { class: 'muted' }, 'Not checked yet.'),
+    ...(sec?.notes || []).map((n) => el('p', { class: host ? 'muted small' : 'note' }, n)),
+    sec?.skipped?.length ? el('div', { class: 'callout' }, sec.skipped.map((n) => el('p', {}, `Not checked: ${n}`))) : null,
+  ];
+  // A card returns its controls as a list, or as columns for a full-width card.
+  const extra = extras[key]?.(sec);
+  const body = extra && !Array.isArray(extra)
+    ? [el('div', { class: 'split' },
+      el('div', { class: 'col' }, ...summary, ...(extra.main || [])),
+      el('div', { class: 'col' }, ...extra.side)), extra.below]
+    : [...summary, ...(extra || [])];
+  return el('section', { class: WIDE.has(key) ? 'card wide' : 'card', id: `card-${key}` },
     el('div', { class: 'card-head' },
       el('span', { class: `dot ${sec?.status || 'info'}`, title: WORDS[sec?.status] || 'Not run' }),
       el('h3', {}, f.title),
-      el('button', { class: 'icon', 'aria-label': 'Explain this feature', onclick: () => help(key) }, '?'),
-      el('a', { class: 'icon', 'aria-label': `Download ${f.title} PDF`, href: `/api/report/pdf?sections=${key}`, download: true }, 'PDF')),
-    sec ? el('div', { class: 'metrics' }, sec.metrics.map((m) => metricButton(m))) : el('p', { class: 'muted' }, 'Not checked yet.'),
-    (sec?.notes || []).map((n) => el('p', { class: host ? 'muted small' : false }, n)),
-    (sec?.skipped || []).map((n) => el('p', { class: 'muted small' }, `Not checked: ${n}`)),
-    extras[key]?.(sec),
+      el('div', { class: 'card-actions' },
+        el('button', { class: 'recheck', 'aria-label': `Re-check ${f.title}`, 'aria-disabled': running ? 'true' : false, onclick: () => run([key]) }, 'Re-check'),
+        el('button', { class: 'icon', 'aria-label': 'Explain this feature', onclick: () => help(key) }, '?'),
+        el('a', { class: 'icon', 'aria-label': `Download ${f.title} PDF`, href: `/api/report/pdf?sections=${key}`, download: true }, 'PDF'))),
+    ...body,
     // The room list is already shown above.
     (host || key === 'watchdog' ? [] : sec?.tables || []).filter((t) => t.rows?.length && t.title !== state.room_table.title)
-      .map((t) => table(t, `${key}/${t.title}`, key)),
-    el('button', { class: 'quiet small recheck', 'aria-disabled': running ? 'true' : false, onclick: () => run([key]) }, 'Check again'));
+      .map((t) => table(t, `${key}/${t.title}`, key)));
 }
 
 function render() {
@@ -242,9 +259,7 @@ function render() {
           at(d.before, d.before_status, d.before_normal, 'before'), after);
       })));
   }
-  for (const stack of $('grid').querySelectorAll('[data-cards]')) {
-    stack.replaceChildren(...stack.dataset.cards.split(' ').map(card));
-  }
+  $('grid').replaceChildren(...LAYOUT.map(card));
   for (const [id, value, focused] of typed) {
     if (!value && !focused) continue;
     const input = $(id);
