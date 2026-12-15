@@ -67,7 +67,7 @@ func scoreProcess(d *bench.Dictionary, p *model.HostProcess, resolved bool) {
 			whole(code)
 		}
 	}
-	if p.UpKBs > d.HostParams.UploadKBs && !p.Self && !(installed(p.Path) && knownUploader(d.HostParams, p.Name)) {
+	if p.HighUploads >= d.HostParams.UploadSamples && !p.Self && !(installed(p.Path) && knownUploader(d.HostParams, p.Name)) {
 		whole("upload")
 		if rawIP { // heavy sending to an address nobody can name
 			p.Level = model.Suspicious

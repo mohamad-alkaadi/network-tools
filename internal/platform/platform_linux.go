@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
 	"os"
@@ -78,29 +79,55 @@ func ARPTable(context.Context) ([]Neighbor, error) {
 	return parseProcARP(string(b)), nil
 }
 
-// WiFi scans using nmcli, refined by iw for the current link.
+// WiFi scans using nmcli, or iw when nmcli is not there, refined by iw for the
+// current link.
 func WiFi(ctx context.Context, iface string) (WiFiInfo, error) {
 	var w WiFiInfo
+	wireless := IsWiFi(ctx, iface)
 	out, err := run(ctx, 15*time.Second, "nmcli", "-t", "-f", nmcliColumns, "dev", "wifi", "list", "--rescan", "auto")
 	if err == nil {
 		dev := ""
-		if IsWiFi(ctx, iface) {
+		if wireless {
 			dev = iface
 		}
 		w = parseNmcli(out, dev)
 	}
-	if IsWiFi(ctx, iface) {
-		if link, e := run(ctx, 5*time.Second, "iw", "dev", iface, "link"); e == nil && strings.HasPrefix(link, "Connected") {
-			if w.Current == nil {
-				w.Current = &Network{}
+	if !wireless {
+		return w, err
+	}
+	if link, e := run(ctx, 5*time.Second, "iw", "dev", iface, "link"); e == nil && strings.HasPrefix(link, "Connected") {
+		if w.Current == nil {
+			w.Current = &Network{}
+		}
+		parseIwLink(link, w.Current)
+	}
+	// A fresh scan needs root; the cached one does not. nmcli has just
+	// refreshed it, so without nmcli a fresh one is tried first.
+	var scan string
+	scanned := false
+	if err != nil {
+		s, e := run(ctx, 15*time.Second, "iw", "dev", iface, "scan")
+		scan, scanned = s, e == nil
+	}
+	if !scanned {
+		s, e := run(ctx, 10*time.Second, "iw", "dev", iface, "scan", "dump")
+		scan, scanned = s, e == nil
+	}
+	if scanned {
+		if err != nil {
+			w.Nearby = parseIwScanNetworks(scan)
+		}
+		applyBSSSecurity(&w, parseIwScan(scan))
+		if c := w.Current; c != nil {
+			for _, n := range w.Nearby {
+				if n.BSSID == c.BSSID {
+					c.Width, c.Security = max(c.Width, n.Width), cmp.Or(c.Security, n.Security)
+				}
 			}
-			parseIwLink(link, w.Current)
-			err = nil
 		}
-		// The cached scan needs no root, and nmcli has just refreshed it.
-		if scan, e := run(ctx, 10*time.Second, "iw", "dev", iface, "scan", "dump"); e == nil {
-			applyBSSSecurity(&w, parseIwScan(scan))
-		}
+	}
+	if w.Current != nil || len(w.Nearby) > 0 {
+		err = nil
 	}
 	return w, err
 }

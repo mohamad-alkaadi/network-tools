@@ -65,6 +65,7 @@ type HostRule struct {
 type HostParams struct {
 	C2Ports       []int    `json:"c2_ports"`
 	UploadKBs     float64  `json:"upload_kbs"`     // sustained upload worth a look
+	UploadSamples int      `json:"upload_samples"` // consecutive samples above it before flagging
 	Uploaders     []string `json:"uploaders"`      // browsers, sync and call programs
 	ExpectedPorts []int    `json:"expected_ports"` // discovery and address services
 	RiskyPorts    []int    `json:"risky_ports"`

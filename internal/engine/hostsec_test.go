@@ -37,10 +37,11 @@ func TestHostRules(t *testing.T) {
 		{"c2 on the LAN", model.HostProcess{Name: "adb", Conns: []model.HostSocket{conn("192.168.1.20", 5555, "", 0)}}, model.Review, []string{"c2_lan"}},
 		{"c2 on loopback", model.HostProcess{Name: "x", Conns: []model.HostSocket{conn("127.0.0.1", 6667, "", 0)}}, model.Normal, nil},
 		{"raw ip", model.HostProcess{Name: "x", Conns: []model.HostSocket{bare}}, model.Review, []string{"raw_ip"}},
-		{"unknown uploader", model.HostProcess{Name: "x", UpKBs: 900, Conns: []model.HostSocket{named}}, model.Review, []string{"upload"}},
-		{"sync uploader", model.HostProcess{Name: "Dropbox", Path: "/opt/dropbox/dropbox", UpKBs: 900, Conns: []model.HostSocket{named}}, model.Normal, nil},
+		{"unknown uploader", model.HostProcess{Name: "x", UpKBs: 900, HighUploads: 3, Conns: []model.HostSocket{named}}, model.Review, []string{"upload"}},
+		{"sync uploader", model.HostProcess{Name: "Dropbox", Path: "/opt/dropbox/dropbox", UpKBs: 900, HighUploads: 3, Conns: []model.HostSocket{named}}, model.Normal, nil},
+		{"brief burst", model.HostProcess{Name: "x", UpKBs: 900, HighUploads: 2, Conns: []model.HostSocket{named}}, model.Normal, nil},
 		{"small upload", model.HostProcess{Name: "x", UpKBs: 400, Conns: []model.HostSocket{named}}, model.Normal, nil},
-		{"upload to a raw ip", model.HostProcess{Name: "x", UpKBs: 900, Conns: []model.HostSocket{bare}}, model.Suspicious, []string{"raw_ip", "upload"}},
+		{"upload to a raw ip", model.HostProcess{Name: "x", UpKBs: 900, HighUploads: 3, Conns: []model.HostSocket{bare}}, model.Suspicious, []string{"raw_ip", "upload"}},
 		{"telnet open", model.HostProcess{Name: "telnetd", Ports: []model.HostSocket{listen("tcp", "0.0.0.0", 23)}}, model.Review, []string{"risky_port"}},
 		{"web server open", model.HostProcess{Name: "node", Ports: []model.HostSocket{listen("tcp", "::", 3000)}}, model.Review, []string{"exposed_port"}},
 		{"bound to the LAN address", model.HostProcess{Name: "node", Ports: []model.HostSocket{listen("tcp", "192.168.1.5", 3000)}}, model.Review, []string{"exposed_port"}},
@@ -95,7 +96,7 @@ func TestOfflineSkipsRawIPRule(t *testing.T) {
 
 // A browser's name buys nothing when it runs from a temporary or download folder.
 func TestBorrowedNameIsNotTrusted(t *testing.T) {
-	h := &model.HostReport{Processes: []model.HostProcess{{Name: "chrome", Path: "/home/a/Downloads/chrome", UpKBs: 900}}}
+	h := &model.HostReport{Processes: []model.HostProcess{{Name: "chrome", Path: "/home/a/Downloads/chrome", UpKBs: 900, HighUploads: 3}}}
 	ScoreHost(h)
 	if !slices.Equal(h.Processes[0].Reasons, []string{"download_exec", "upload"}) {
 		t.Fatal(h.Processes[0].Reasons)
@@ -161,7 +162,7 @@ func TestUploaderMustBeInstalled(t *testing.T) {
 		{"chrome", `C:\Users\a\Program Files\chrome.exe`, false},
 		{"chrome", "/home/a/C:/Program Files/chrome", false},
 	} {
-		h := &model.HostReport{Processes: []model.HostProcess{{Name: c.name, Path: c.path, UpKBs: 900}}}
+		h := &model.HostReport{Processes: []model.HostProcess{{Name: c.name, Path: c.path, UpKBs: 900, HighUploads: 3}}}
 		if err := ScoreHost(h); err != nil {
 			t.Fatal(err)
 		}

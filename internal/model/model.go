@@ -178,17 +178,19 @@ type HostSocket struct {
 
 // HostProcess is one program with network sockets.
 type HostProcess struct {
-	PID     int          `json:"pid"` // 0 = hidden from this user
-	Name    string       `json:"name"`
-	Path    string       `json:"path,omitempty"`
-	User    string       `json:"user,omitempty"`
-	Self    bool         `json:"self,omitempty"` // NetPulse
-	DownKBs float64      `json:"down_kbs"`
-	UpKBs   float64      `json:"up_kbs"`
-	Level   string       `json:"level"`
-	Reasons []string     `json:"reasons,omitempty"`
-	Ports   []HostSocket `json:"ports"`
-	Conns   []HostSocket `json:"conns"`
+	PID     int     `json:"pid"` // 0 = hidden from this user
+	Name    string  `json:"name"`
+	Path    string  `json:"path,omitempty"`
+	User    string  `json:"user,omitempty"`
+	Self    bool    `json:"self,omitempty"` // NetPulse
+	DownKBs float64 `json:"down_kbs"`
+	UpKBs   float64 `json:"up_kbs"`
+	// HighUploads counts consecutive samples above the upload limit.
+	HighUploads int          `json:"high_uploads,omitempty"`
+	Level       string       `json:"level"`
+	Reasons     []string     `json:"reasons,omitempty"`
+	Ports       []HostSocket `json:"ports"`
+	Conns       []HostSocket `json:"conns"`
 }
 
 // HostReport is the state of this computer's sockets at one moment.

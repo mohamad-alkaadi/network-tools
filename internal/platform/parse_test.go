@@ -66,18 +66,6 @@ func TestNmcliAndIw(t *testing.T) {
 	}
 }
 
-func TestNetsh(t *testing.T) {
-	iface := "\r\nThere is 1 interface on the system:\r\n\r\n    Name                   : Wi-Fi\r\n    State                  : connected\r\n    SSID                   : Home\r\n    BSSID                  : a8:ff:ba:d4:36:90\r\n    Radio type             : 802.11ax\r\n    Authentication         : WPA2-Personal\r\n    Cipher                 : CCMP\r\n    Channel                : 36\r\n    Receive rate (Mbps)    : 866.7\r\n    Transmit rate (Mbps)   : 780\r\n    Signal                 : 90%\r\n"
-	nets := "SSID 1 : Home\r\n    Authentication          : WPA2-Personal\r\n    Encryption              : CCMP\r\n    BSSID 1                 : a8:ff:ba:d4:36:90\r\n         Signal             : 90%\r\n         Channel            : 36\r\nSSID 2 : Cafe\r\n    Authentication          : Open\r\n    Encryption              : None\r\n    BSSID 1                 : 00:11:22:33:44:55\r\n         Signal             : 20%\r\n         Channel            : 6\r\n"
-	w := parseNetsh(iface, nets)
-	if w.Current == nil || w.Current.Signal != -55 || w.Current.Rate != 780 || w.Current.Security != "wpa2" || w.Current.Channel != 36 || w.Current.SSID != "Home" {
-		t.Fatalf("current = %+v", w.Current)
-	}
-	if len(w.Nearby) != 2 || w.Nearby[1].SSID != "Cafe" || w.Nearby[1].Security != "open" || w.Nearby[1].Channel != 6 {
-		t.Fatalf("nearby = %+v", w.Nearby)
-	}
-}
-
 func TestSystemProfiler(t *testing.T) {
 	w, err := parseSystemProfiler([]byte(`{"SPAirPortDataType":[{"spairport_airport_interfaces":[{"_name":"en0","spairport_current_network_information":{"_name":"Home","spairport_network_channel":"36 (5GHz, 80MHz)","spairport_security_mode":"spairport_security_mode_wpa2_personal","spairport_signal_noise":"-48 dBm / -90 dBm","spairport_network_rate":867},"spairport_airport_other_local_wireless_networks":[{"_name":"Other","spairport_network_channel":"6 (2GHz, 20MHz)","spairport_security_mode":"spairport_security_mode_none"}]}]}]}`), "en0")
 	if err != nil || w.Current == nil || w.Current.Signal != -48 || w.Current.Width != 80 || w.Current.Channel != 36 || w.Current.Security != "wpa2" || w.Current.Rate != 867 {

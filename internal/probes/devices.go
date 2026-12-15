@@ -137,6 +137,9 @@ func FindHog(ctx context.Context) (Hog, error) {
 			parts = append(parts, fmt.Sprintf("Another device is using about %.0f Mbps of %s.", d.total-d.mine, d.name))
 		}
 	}
+	if ip, v := r.router(ctx).busiest(); v.Rx+v.Tx >= 1 {
+		parts = append(parts, fmt.Sprintf("The router counts %s as busiest: %.1f Mbps received and %.1f Mbps sent.", ip, v.Rx, v.Tx))
+	}
 	h.Verdict = strings.Join(parts, " ")
 	return h, nil
 }

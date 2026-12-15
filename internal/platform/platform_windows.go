@@ -5,7 +5,6 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -35,18 +34,10 @@ func queryAdapter(ctx context.Context, iface string) (*adapterInfo, error) {
 	return nil, ErrUnsupported
 }
 
-// IsWiFi reports whether iface appears in the WLAN interface list.
-func IsWiFi(ctx context.Context, iface string) bool {
-	out, err := run(ctx, 10*time.Second, "netsh", "wlan", "show", "interfaces")
-	if err != nil {
-		return false
-	}
-	for _, l := range strings.Split(out, "\n") {
-		if _, v, ok := netshLine(l); ok && v == iface {
-			return true
-		}
-	}
-	return false
+// IsWiFi reports whether iface is a wireless adapter.
+func IsWiFi(_ context.Context, iface string) bool {
+	_, err := wirelessAdapter(iface)
+	return err == nil
 }
 
 // LinkSpeed returns the negotiated speed in Mbps.
@@ -76,18 +67,8 @@ func ARPTable(ctx context.Context) ([]Neighbor, error) {
 	return parseARPa(out), err
 }
 
-// WiFi uses netsh. Windows 11 may require location permission for it.
-func WiFi(ctx context.Context, _ string) (WiFiInfo, error) {
-	iface, err := run(ctx, 15*time.Second, "netsh", "wlan", "show", "interfaces")
-	if err != nil {
-		return WiFiInfo{}, err
-	}
-	networks, _ := run(ctx, 15*time.Second, "netsh", "wlan", "show", "networks", "mode=bssid")
-	w := parseNetsh(iface, networks)
-	// netsh says nothing about WPS; the WLAN API gives the raw beacons.
-	applyBSSSecurity(&w, bssList())
-	return w, nil
-}
+// WiFi reads the WLAN API. Windows 11 may require location permission for it.
+func WiFi(_ context.Context, iface string) (WiFiInfo, error) { return wlanRead(iface) }
 
 func pingCommand(host netip.Addr, o PingOptions) (string, []string) {
 	a := []string{"-n", "1", "-w", "1000"}

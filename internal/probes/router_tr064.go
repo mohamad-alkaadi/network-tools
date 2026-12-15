@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"math"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -38,7 +39,15 @@ type routerInfo struct {
 	HaveTotals     bool
 	Wide           bool // totals are 64-bit and do not wrap at 4.3 GB
 	Hosts          map[string]hostBytes
+	Rates          map[string]hostRate // per device, over a short poll
+	hostsService   service
 }
+
+// hostRate is a device's traffic as the router counted it, in Mbps.
+type hostRate struct{ Rx, Tx float64 }
+
+// pollGap separates the two readings of the per-device counters.
+const pollGap = 2 * time.Second
 
 func (ri routerInfo) found() bool {
 	return ri.LinkStatus != "" || ri.MaxDown > 0 || ri.CurDown > 0 || ri.Uptime > 0 || ri.HaveTotals || len(ri.Hosts) > 0
@@ -131,10 +140,28 @@ func readRouter(ctx context.Context, descriptions []*url.URL) (ri routerInfo) {
 		ri.HaveTotals = rm != nil && tm != nil && (ri.Rx > 0 || ri.Tx > 0)
 	}
 
-	// Per-device counters are a vendor extension that few routers have.
-	count := number(ask("Hosts", "GetHostNumberOfEntries", ""), "NewHostNumberOfEntries")
+	ri.hostsService = found["Hosts"]
+	ri.Hosts = readHosts(ctx, ri.hostsService)
+	return ri
+}
+
+// readHosts returns the per-device byte counters, a vendor extension that few
+// routers have.
+func readHosts(ctx context.Context, svc service) (hosts map[string]hostBytes) {
+	ask := func(action, args string) map[string]string {
+		m, err := soap(ctx, svc.control, svc.typ, action, args)
+		if err != nil {
+			return nil
+		}
+		return m
+	}
+	number := func(m map[string]string, key string) uint64 {
+		n, _ := strconv.ParseUint(strings.TrimSpace(m[key]), 10, 64)
+		return n
+	}
+	count := number(ask("GetHostNumberOfEntries", ""), "NewHostNumberOfEntries")
 	for i := range min(count, maxRouterHost) {
-		m := ask("Hosts", "GetGenericHostEntry", "<NewIndex>"+strconv.FormatUint(i, 10)+"</NewIndex>")
+		m := ask("GetGenericHostEntry", "<NewIndex>"+strconv.FormatUint(i, 10)+"</NewIndex>")
 		var b hostBytes
 		exposed := false
 		for k := range m {
@@ -149,13 +176,54 @@ func readRouter(ctx context.Context, descriptions []*url.URL) (ri routerInfo) {
 			break // this router does not count per device
 		}
 		if ip, err := netip.ParseAddr(strings.TrimSpace(m["NewIPAddress"])); err == nil {
-			if ri.Hosts == nil {
-				ri.Hosts = map[string]hostBytes{}
+			if hosts == nil {
+				hosts = map[string]hostBytes{}
 			}
-			ri.Hosts[ip.String()] = b
+			hosts[ip.String()] = b
 		}
 	}
-	return ri
+	return hosts
+}
+
+// hostRates turns two readings secs apart into Mbps. A counter that went back
+// is a wrapped 32-bit one, or else was reset and says nothing.
+func hostRates(before, after map[string]hostBytes, secs float64) map[string]hostRate {
+	delta := func(a, b uint64) (float64, bool) {
+		if b < a && a > math.MaxUint32 {
+			return 0, false
+		}
+		d := b - a
+		if b < a {
+			d = uint64(uint32(b) - uint32(a))
+		}
+		return float64(d) * 8 / secs / 1e6, true
+	}
+	out := map[string]hostRate{}
+	for ip, now := range after {
+		old, ok := before[ip]
+		if !ok {
+			continue
+		}
+		rx, okRx := delta(old.Rx, now.Rx)
+		tx, okTx := delta(old.Tx, now.Tx)
+		if okRx && okTx {
+			out[ip] = hostRate{rx, tx}
+		}
+	}
+	return out
+}
+
+// pollHosts reads the counters again after gap, if the router has any.
+func (ri *routerInfo) pollHosts(ctx context.Context, gap time.Duration) {
+	if len(ri.Hosts) == 0 || !sleep(ctx, gap) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, maxRouterTime)
+	defer cancel()
+	start := time.Now()
+	again := readHosts(ctx, ri.hostsService)
+	// The time between the two readings, including fetching the second.
+	ri.Rates = hostRates(ri.Hosts, again, (gap + time.Since(start)/2).Seconds())
 }
 
 // router finds and reads the home router once per scan.
@@ -173,6 +241,7 @@ func (r *run) router(ctx context.Context) routerInfo {
 			}
 		}
 		r.telemetry = readRouter(ctx, urls)
+		r.telemetry.pollHosts(ctx, pollGap)
 	})
 	return r.telemetry
 }
@@ -241,4 +310,25 @@ func (ri routerInfo) addDevices(s *model.Section) {
 		}
 		t.Rows[i] = append(row, rx, tx)
 	}
+	if len(ri.Rates) == 0 {
+		return
+	}
+	t.Columns = append(t.Columns, "Router: receiving now", "Router: sending now")
+	for i, row := range t.Rows {
+		rx, tx := "-", "-"
+		if v, ok := ri.Rates[row[0]]; ok {
+			rx, tx = fmt.Sprintf("%.1f Mbps", v.Rx), fmt.Sprintf("%.1f Mbps", v.Tx)
+		}
+		t.Rows[i] = append(row, rx, tx)
+	}
+}
+
+// busiest is the device moving the most right now.
+func (ri routerInfo) busiest() (ip string, rate hostRate) {
+	for k, v := range ri.Rates {
+		if total := v.Rx + v.Tx; total > rate.Rx+rate.Tx || (total == rate.Rx+rate.Tx && k < ip) {
+			ip, rate = k, v
+		}
+	}
+	return ip, rate
 }

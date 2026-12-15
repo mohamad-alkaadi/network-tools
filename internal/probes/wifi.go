@@ -65,7 +65,10 @@ func wifiProbe(ctx context.Context, r *run) (s model.Section) {
 			s.Add("wifi.link_rate", c.Rate, fmt.Sprintf("%.0f Mbps", c.Rate))
 		}
 		securityAudit(&s, w)
-		if c.Signal < -67 && c.Signal != 0 {
+		if c.BSSID == "" {
+			s.Skip("The system withholds the access point's hardware address (on macOS, allow Location Services), so clinging to a weak access point could not be checked.")
+		}
+		if c.Signal < -67 && c.Signal != 0 && c.BSSID != "" {
 			for _, o := range w.Nearby {
 				if o.SSID == c.SSID && o.BSSID != c.BSSID && o.Signal > c.Signal+10 {
 					s.Notes = append(s.Notes, "A much stronger access point of your own network is in range; this device is clinging to a weak one. Turn Wi-Fi off and on.")

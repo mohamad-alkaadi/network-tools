@@ -72,11 +72,43 @@ func WiFi(ctx context.Context, iface string) (WiFiInfo, error) {
 	if err != nil {
 		return WiFiInfo{}, err
 	}
-	if !IsWiFi(ctx, iface) {
+	wireless := IsWiFi(ctx, iface)
+	if !wireless {
 		iface = ""
 	}
-	return parseSystemProfiler([]byte(out), iface)
+	w, err := parseSystemProfiler([]byte(out), iface)
+	if err != nil || !wireless {
+		return w, err
+	}
+	// system_profiler leaves out the access point's address. CoreWLAN, reached
+	// through the system's script bridge, has it and the channel width.
+	if core, e := run(ctx, 10*time.Second, "osascript", "-l", "JavaScript", "-e", coreWLANScript, iface); e == nil {
+		parseCoreWLAN([]byte(core), &w)
+	}
+	if w.Current != nil && w.Current.BSSID == "" {
+		if sum, e := run(ctx, 5*time.Second, "ipconfig", "getsummary", iface); e == nil {
+			w.Current.BSSID = parseIpconfigBSSID(sum)
+		}
+	}
+	return w, nil
 }
+
+// The script is constant; the interface arrives as an argument.
+const coreWLANScript = `ObjC.import('CoreWLAN');
+function run(argv) {
+  const text = (v) => { const s = ObjC.unwrap(v); return s ? String(s) : ''; };
+  const net = (n) => {
+    const c = n.wlanChannel;
+    return { ssid: text(n.ssid), bssid: text(n.bssid), rssi: Number(n.rssiValue),
+      channel: Number(c.channelNumber), width: Number(c.channelWidth), band: Number(c.channelBand) };
+  };
+  const i = $.CWWiFiClient.sharedWiFiClient.interfaceWithName(argv[0]);
+  const out = net(i);
+  out.scan = [];
+  const seen = i.cachedScanResults.allObjects;
+  for (let k = 0; k < Math.min(Number(seen.count), 64); k++) out.scan.push(net(seen.objectAtIndex(k)));
+  return JSON.stringify(out);
+}`
 
 func pingCommand(host netip.Addr, o PingOptions) (string, []string) {
 	name, a := "ping", []string{"-n", "-c", "1"}

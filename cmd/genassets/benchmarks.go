@@ -308,7 +308,7 @@ var hostRules = map[string]bench.HostRule{
 		"Confirm you trust where it came from|Install the official version instead|Delete the download if unsure"),
 	"raw_ip": rule("review", "Talks to a bare internet address", "The address has no name in DNS and does not belong to a large, well-known provider.",
 		"Look up the address owner|Check the program is one you expect to go online"),
-	"upload": rule("review", "Uploading heavily in the background", "A program is sending more than 500 KB/s and is not a known browser, sync or call app installed in a standard folder.",
+	"upload": rule("review", "Uploading heavily in the background", "A program kept sending more than 500 KB/s for about five seconds and is not a known browser, sync or call app installed in a standard folder.",
 		"Check whether a backup or update is running|End the program if you do not recognise it"),
 	"risky_port": rule("review", "Remote-access or file port open", "This service lets others log in or read files, and other devices can reach it.",
 		"Turn the service off if you do not use it|Use a strong password and keep it updated|Never forward this port on the router"),
@@ -317,8 +317,9 @@ var hostRules = map[string]bench.HostRule{
 }
 
 var hostParams = bench.HostParams{
-	C2Ports:   []int{1337, 4444, 5555, 6667, 31337},
-	UploadKBs: 500,
+	C2Ports:       []int{1337, 4444, 5555, 6667, 31337},
+	UploadKBs:     500,
+	UploadSamples: 3,
 	Uploaders: values("firefox chrome chromium msedge brave opera vivaldi safari webkit com.apple.webkit librewolf zen " +
 		"dropbox onedrive googledrive drivefs icloud cloudd bird nsurlsessiond syncthing rclone nextcloud megasync insync backblaze bzfilelist " +
 		"zoom teams skype slack discord webex facetime avconferenced signal telegram whatsapp obs steam ssh scp rsync git"),

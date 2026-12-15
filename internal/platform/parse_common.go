@@ -141,3 +141,20 @@ func leadingFloat(s string) float64 {
 	v, _ := strconv.ParseFloat(strings.Replace(strings.TrimRight(f[0], "%"), ",", ".", 1), 64)
 	return v
 }
+
+// parseRoutePrint reads the IPv4 default route from Windows "route print".
+func parseRoutePrint(s string) netip.Addr {
+	best, metric := netip.Addr{}, 1<<30
+	for _, l := range strings.Split(s, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 5 || f[0] != "0.0.0.0" || f[1] != "0.0.0.0" {
+			continue
+		}
+		gw, err := netip.ParseAddr(f[2])
+		m, _ := strconv.Atoi(f[4])
+		if err == nil && m < metric {
+			best, metric = gw, m
+		}
+	}
+	return best
+}

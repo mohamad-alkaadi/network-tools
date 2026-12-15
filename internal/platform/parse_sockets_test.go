@@ -100,10 +100,6 @@ func TestParseNetstatANO(t *testing.T) {
 	if len(s) != 4 || !find(t, s, "tcp", 135).Listen || !find(t, s, "tcp", 445).Listen || find(t, s, "tcp", 50001).PID != 77 || find(t, s, "udp", 5353).PID != 77 {
 		t.Fatalf("%+v", s)
 	}
-	n := parseTasklist("\"svchost.exe\",\"900\",\"Services\",\"0\",\"9,000 K\"\r\n\"app, v2.exe\",\"77\",\"Console\",\"1\",\"1 K\"\r\n")
-	if n[900] != "svchost" || n[77] != "app, v2" {
-		t.Fatal(n)
-	}
 }
 
 func TestParseLsof(t *testing.T) {

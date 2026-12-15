@@ -1833,7 +1833,7 @@
   "upload": {
    "level": "review",
    "label": "Uploading heavily in the background",
-   "what": "A program is sending more than 500 KB/s and is not a known browser, sync or call app installed in a standard folder.",
+   "what": "A program kept sending more than 500 KB/s for about five seconds and is not a known browser, sync or call app installed in a standard folder.",
    "improve": [
     "Check whether a backup or update is running",
     "End the program if you do not recognise it"
@@ -1849,6 +1849,7 @@
    31337
   ],
   "upload_kbs": 500,
+  "upload_samples": 3,
   "uploaders": [
    "firefox",
    "chrome",

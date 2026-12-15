@@ -2,16 +2,35 @@ package platform
 
 // Wi-Fi protection details that the usual scan tools leave out: whether WPS is
 // enabled, and whether WPA1 is still accepted next to WPA2. Linux reads them
-// from "iw scan dump", Windows from the raw information elements.
+// from "iw scan", Windows from the raw information elements (parse_wlan.go).
 
 import (
 	"encoding/binary"
-	"fmt"
+	"slices"
 	"strings"
 )
 
 // bssSecurity is what one access point advertises.
-type bssSecurity struct{ WPS, WPA1, RSN, SAE, Privacy bool }
+type bssSecurity struct{ WPS, WPA1, RSN, SAE, TKIPOnly, Privacy bool }
+
+// name grades the protection on offer.
+func (s bssSecurity) name() string {
+	switch {
+	case s.SAE:
+		return "wpa3"
+	case s.RSN && s.TKIPOnly:
+		return "wpa"
+	case s.RSN && s.WPA1:
+		return "wpa-mixed"
+	case s.RSN:
+		return "wpa2"
+	case s.WPA1:
+		return "wpa"
+	case s.Privacy:
+		return "wep"
+	}
+	return "open"
+}
 
 // applyBSSSecurity adds the details to every network found by its BSSID. A
 // network that was not looked at keeps an empty WPS: unknown, not off.
@@ -26,18 +45,7 @@ func applyBSSSecurity(w *WiFiInfo, m map[string]bssSecurity) {
 			n.WPS = "on"
 		}
 		if n.Security == "" { // only iw saw this link
-			switch {
-			case s.SAE:
-				n.Security = "wpa3"
-			case s.RSN:
-				n.Security = "wpa2"
-			case s.WPA1:
-				n.Security = "wpa"
-			case s.Privacy:
-				n.Security = "wep"
-			default:
-				n.Security = "open"
-			}
+			n.Security = s.name()
 		}
 		if s.WPA1 && s.RSN && n.Security == "wpa2" {
 			n.Security = "wpa-mixed"
@@ -101,6 +109,7 @@ func parseIEs(b []byte) (s bssSecurity) {
 		switch {
 		case id == 48:
 			s.RSN = true
+			s.parseRSN(body)
 		case id == 221 && n >= 4 && string(body[:3]) == "\x00\x50\xf2": // Microsoft vendor elements
 			switch body[3] {
 			case 1:
@@ -113,28 +122,28 @@ func parseIEs(b []byte) (s bssSecurity) {
 	return s
 }
 
-// parseBSSList reads a Windows WLAN_BSS_LIST as returned by
-// WlanGetNetworkBssList: an 8-byte header and fixed-size entries, each
-// pointing at its information elements relative to its own start.
-func parseBSSList(b []byte) map[string]bssSecurity {
-	const header, entry = 8, 360
-	m := map[string]bssSecurity{}
-	if len(b) < header {
-		return m
-	}
-	le := binary.LittleEndian
-	count := int(le.Uint32(b[4:]))
-	for i := 0; i < count && header+(i+1)*entry <= len(b); i++ {
-		start := header + i*entry
-		e := b[start : start+entry]
-		var s bssSecurity
-		off, size := uint64(le.Uint32(e[352:])), uint64(le.Uint32(e[356:]))
-		if from := uint64(start) + off; from+size <= uint64(len(b)) {
-			s = parseIEs(b[from : from+size])
+// parseRSN reads the ciphers and key management of an RSN element: version,
+// group cipher, then two counted lists of four-byte suites.
+func (s *bssSecurity) parseRSN(b []byte) {
+	suites := func(at int) (types []byte, next int) {
+		if at+2 > len(b) {
+			return nil, len(b)
 		}
-		s.Privacy = le.Uint16(e[88:])&0x0010 != 0
-		mac := e[40:46]
-		m[fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])] = s
+		n := int(binary.LittleEndian.Uint16(b[at:]))
+		for at += 2; n > 0 && at+4 <= len(b); n, at = n-1, at+4 {
+			if string(b[at:at+3]) == "\x00\x0f\xac" {
+				types = append(types, b[at+3])
+			}
+		}
+		return types, at
 	}
-	return m
+	pairwise, next := suites(6)
+	s.TKIPOnly = len(pairwise) > 0 && !slices.ContainsFunc(pairwise, func(t byte) bool { return t != 2 })
+	akms, _ := suites(next)
+	for _, t := range akms {
+		switch t {
+		case 8, 9, 11, 12, 13, 18, 24, 25: // SAE, suite B and OWE
+			s.SAE = true
+		}
+	}
 }

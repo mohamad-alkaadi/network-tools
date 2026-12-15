@@ -39,7 +39,40 @@ func CollectHost(ctx context.Context, online bool) (*model.HostReport, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d, err := bench.Load(); err == nil {
+		sample.HighUploads = sustained(sample, d.HostParams.UploadKBs, d.HostParams.UploadSamples, func() (platform.HostSample, error) {
+			return platform.SampleHost(ctx, rateWindow)
+		})
+	}
 	return buildHost(ctx, sample, tables.ASN(), online), nil
+}
+
+// sustained counts, for each program over limit in first, how many samples in a
+// row stayed over it, taking up to want samples. Quiet machines are read once.
+func sustained(first platform.HostSample, limit float64, want int, again func() (platform.HostSample, error)) map[int]int {
+	over := func(h platform.HostSample, pid int) bool {
+		return pid != 0 && h.Seconds > 0 && float64(h.Traffic[pid].Out)/h.Seconds/1000 > limit
+	}
+	count, running := map[int]int{}, map[int]bool{}
+	for pid := range first.Traffic {
+		if over(first, pid) {
+			count[pid], running[pid] = 1, true
+		}
+	}
+	for n := 1; n < want && len(running) > 0; n++ {
+		next, err := again()
+		if err != nil {
+			break
+		}
+		for pid := range running {
+			if over(next, pid) {
+				count[pid]++
+			} else {
+				delete(running, pid)
+			}
+		}
+	}
+	return count
 }
 
 // Reverse DNS answers, kept between live refreshes. "" = the address has none.
@@ -119,7 +152,7 @@ func buildHost(ctx context.Context, sample platform.HostSample, asn lookup.ASN, 
 		i, ok := index[s.PID]
 		if !ok {
 			p := model.HostProcess{PID: s.PID, Name: cmp.Or(s.Process, "Unknown program"), Path: s.Path, User: s.User,
-				Self: s.PID == os.Getpid(), Ports: []model.HostSocket{}, Conns: []model.HostSocket{}}
+				Self: s.PID == os.Getpid(), HighUploads: sample.HighUploads[s.PID], Ports: []model.HostSocket{}, Conns: []model.HostSocket{}}
 			if s.PID == 0 {
 				p.Name, p.Path, p.User = hiddenOwner, "", ""
 			}

@@ -10,7 +10,6 @@ import (
 const socketScript = `$ErrorActionPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; [pscustomobject]@{` +
 	`tcp=@(Get-NetTCPConnection | Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort,@{n='State';e={"$($_.State)"}},OwningProcess);` +
 	`udp=@(Get-NetUDPEndpoint | Select-Object LocalAddress,LocalPort,OwningProcess);` +
-	`proc=@(Get-Process | Select-Object Id,ProcessName,Path);` +
 	`dns=@(Get-DnsClientCache -Type A,AAAA | Select-Object Entry,Data)} | ConvertTo-Json -Depth 3 -Compress`
 
 // SampleHost lists sockets and measures per-process traffic over wait.
@@ -29,13 +28,9 @@ func SampleHost(ctx context.Context, wait time.Duration) (HostSample, error) {
 		if h.Sockets = parseNetstatANO(ns); len(h.Sockets) == 0 {
 			return h, errors.Join(errors.New("sockets could not be listed"), err, nerr)
 		}
-		tl, _ := run(ctx, limit, "tasklist", "/fo", "csv", "/nh")
-		names := parseTasklist(tl)
-		for i := range h.Sockets {
-			h.Sockets[i].Process = names[h.Sockets[i].PID]
-		}
-		h.Notes = append(h.Notes, "PowerShell could not list the sockets in time, so program locations were not checked.")
+		h.Notes = append(h.Notes, "PowerShell could not list the sockets in time, so netstat was used.")
 	}
+	describeProcesses(h.Sockets)
 	if !Privileged() {
 		h.RateNote = "Windows only counts traffic per app for an Administrator."
 		h.Notes = append(h.Notes, "Per-app speeds and some program locations need NetPulse to be run as Administrator.")

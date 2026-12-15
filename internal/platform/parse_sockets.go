@@ -4,7 +4,6 @@ package platform
 // carry no build tags so all of them are tested everywhere.
 
 import (
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"net/netip"
@@ -30,12 +29,14 @@ type Traffic struct{ In, Out uint64 }
 
 // HostSample is what one look at this computer's sockets found.
 type HostSample struct {
-	Sockets  []Socket
-	DNS      map[string]string // address -> name, from the system's own cache
-	Traffic  map[int]Traffic   // bytes moved per process during Seconds; nil = unavailable
-	Seconds  float64
-	RateNote string   // what the speeds include, or why there are none
-	Notes    []string // checks that could not run
+	Sockets []Socket
+	DNS     map[string]string // address -> name, from the system's own cache
+	Traffic map[int]Traffic   // bytes moved per process during Seconds; nil = unavailable
+	// HighUploads counts, per process, consecutive samples of heavy sending.
+	HighUploads map[int]int
+	Seconds     float64
+	RateNote    string   // what the speeds include, or why there are none
+	Notes       []string // checks that could not run
 }
 
 // cmdTimeout bounds every host inspection command.
@@ -260,24 +261,6 @@ func parseNetstatANO(out string) []Socket {
 			}
 		}
 		res = append(res, s)
-	}
-	return res
-}
-
-// parseTasklist reads "tasklist /fo csv /nh" into PID -> name.
-func parseTasklist(out string) map[int]string {
-	res := map[int]string{}
-	r := csv.NewReader(strings.NewReader(out))
-	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
-	rows, _ := r.ReadAll()
-	for _, f := range rows {
-		if len(f) < 2 {
-			continue
-		}
-		if pid, err := strconv.Atoi(f[1]); err == nil {
-			res[pid] = strings.TrimSuffix(f[0], ".exe")
-		}
 	}
 	return res
 }

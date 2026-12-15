@@ -1,9 +1,6 @@
 package platform
 
-import (
-	"encoding/binary"
-	"testing"
-)
+import "testing"
 
 const iwScan = "BSS aa:bb:cc:dd:ee:01(on wlan0) -- associated\n" +
 	"\tcapability: ESS Privacy (0x0411)\n\tSSID: Home\n" +
@@ -46,32 +43,6 @@ func TestParseIEs(t *testing.T) {
 	if s := parseIEs(append(ie(221, 0x00, 0x10, 0x18, 0x04), 221, 40, 0x00, 0x50, 0xf2, 0x04)); s.WPS {
 		t.Fatalf("%+v", s)
 	}
-}
-
-func TestParseBSSList(t *testing.T) {
-	ies := ie(221, 0x00, 0x50, 0xf2, 0x04)
-	const entry = 360
-	b := make([]byte, 8+entry, 8+entry+len(ies))
-	b = append(b, ies...)
-	le := binary.LittleEndian
-	le.PutUint32(b, uint32(len(b)))
-	le.PutUint32(b[4:], 1)
-	e := b[8:]
-	copy(e[40:], []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x01})
-	le.PutUint16(e[88:], 0x0010)
-	le.PutUint32(e[352:], entry)
-	le.PutUint32(e[356:], uint32(len(ies)))
-	m := parseBSSList(b)
-	if s, ok := m["aa:bb:cc:dd:ee:01"]; !ok || !s.WPS || !s.Privacy {
-		t.Fatalf("%+v", m)
-	}
-	// A damaged list must not panic or invent entries.
-	le.PutUint32(b[4:], 1<<30)
-	le.PutUint32(e[356:], 1<<31)
-	if m := parseBSSList(b); len(m) > 1 || m["aa:bb:cc:dd:ee:01"].WPS {
-		t.Fatalf("%+v", m)
-	}
-	parseBSSList(b[:5])
 }
 
 func TestIwLinkBSSID(t *testing.T) {
