@@ -29,8 +29,10 @@ func TestGradeTable(t *testing.T) {
 		"certificate":        {"", "Secure connection certificates", []string{"Site", "Root authority", "Result"}, []string{"x", "y", "UNEXPECTED: not trusted by this computer"}, 2, "transit.tls", "bad"},
 		"socket verdict":     {"", "Listening ports", []string{"Program", "Verdict"}, []string{"x", "Suspicious"}, 1, "host.suspicious", "bad"},
 		"internet speed":     {"dsl", "Device speed tests", []string{"Device", "Internet down"}, []string{"phone", "50 Mbps"}, 1, "speed.download", "good"},
-		"plain cell":         {"", "Devices on your network", []string{"IP", "Name"}, []string{"192.168.1.2", "tv"}, 1, "", ""},
-		"short row":          {"", "Checkpoints", []string{"Checkpoint", "Loss"}, []string{"Hop 1: home router"}, 1, "", ""},
+		// A faint neighbouring network is not a fault.
+		"neighbour signal": {"", "Nearby access points", []string{"SSID", "Signal"}, []string{"Theirs", "-90 dBm"}, 1, "", ""},
+		"plain cell":       {"", "Devices on your network", []string{"IP", "Name"}, []string{"192.168.1.2", "tv"}, 1, "", ""},
+		"short row":        {"", "Checkpoints", []string{"Checkpoint", "Loss"}, []string{"Hop 1: home router"}, 1, "", ""},
 	} {
 		tb := model.Table{Title: c.title, Columns: c.columns, Rows: [][]string{c.row}}
 		GradeTable(&tb, c.medium, model.Metric{ID: "hop.router_loss", Status: "bad"})

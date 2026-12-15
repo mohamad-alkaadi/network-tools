@@ -48,7 +48,6 @@ var cellRules = map[string]cellRule{
 		return "", ""
 	},
 	"Room-by-room walk-through": columns(map[string]string{"Signal": "wifi.rssi", "Ping ms": "hop.router_rtt", "Loss": "hop.router_loss"}),
-	"Nearby access points":      columns(map[string]string{"Signal": "wifi.rssi"}),
 	"Name server comparison": func(row []string, column string) (string, string) {
 		switch column {
 		case "Average ms":
