@@ -222,7 +222,8 @@ func TestParseModemLongRow(t *testing.T) {
 	if m.SNR == nil || *m.SNR != 30 {
 		t.Fatalf("%+v", m.SNR)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	// Takes 0.1 s, or 2 s under the race detector; the failure it guards against is far slower.
+	if d := time.Since(start); d > 10*time.Second {
 		t.Fatalf("took %v", d)
 	}
 }
