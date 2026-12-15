@@ -242,7 +242,9 @@ function render() {
           at(d.before, d.before_status, d.before_normal, 'before'), after);
       })));
   }
-  $('grid').replaceChildren(...SECTIONS.map(card));
+  for (const stack of $('grid').querySelectorAll('[data-cards]')) {
+    stack.replaceChildren(...stack.dataset.cards.split(' ').map(card));
+  }
   for (const [id, value, focused] of typed) {
     if (!value && !focused) continue;
     const input = $(id);
